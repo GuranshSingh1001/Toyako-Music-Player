@@ -24,6 +24,8 @@ final class RemoteServer: ObservableObject {
     private var listener: NWListener?
     private var accessToken: String?
     private var requestBuffers: [ObjectIdentifier: Data] = [:]
+    private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
+    private let maximumConcurrentConnections = 8
     private let maximumRequestBytes = 256 * 1024
     private var audioFormatCache: [UUID: String] = [:]
     private var audioFormatRequests: Set<UUID> = []
@@ -113,8 +115,16 @@ final class RemoteServer: ObservableObject {
         address = nil
         accessURL = nil
         accessToken = nil
-        requestBuffers.removeAll()
         port = 0
+
+        // Connection buffers are owned by the networking queue. Cancel and
+        // clear them there instead of racing request callbacks from the UI.
+        queue.async {
+            let connections = Array(self.activeConnections.values)
+            self.activeConnections.removeAll()
+            self.requestBuffers.removeAll()
+            connections.forEach { $0.cancel() }
+        }
     }
 
     private static func makeAccessToken() -> String {
@@ -158,13 +168,37 @@ final class RemoteServer: ObservableObject {
     }
 
     private func handle(_ connection: NWConnection) {
+        let identifier = ObjectIdentifier(connection)
+        guard activeConnections.count < maximumConcurrentConnections else {
+            connection.cancel()
+            return
+        }
+
+        activeConnections[identifier] = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
-            guard let connection else { return }
-            if case .ready = state {
-                self?.receiveRequest(from: connection)
+            guard let self, let connection else { return }
+            switch state {
+            case .ready:
+                self.receiveRequest(from: connection)
+            case .cancelled:
+                self.requestBuffers.removeValue(forKey: identifier)
+                self.activeConnections.removeValue(forKey: identifier)
+            default:
+                break
             }
         }
         connection.start(queue: queue)
+
+        // Each connection handles one request and is closed after its response.
+        // A hard deadline prevents slow clients from occupying a slot forever.
+        queue.asyncAfter(deadline: .now() + 15) { [weak self, weak connection] in
+            guard let self,
+                  self.activeConnections[identifier] != nil else {
+                return
+            }
+            self.requestBuffers.removeValue(forKey: identifier)
+            connection?.cancel()
+        }
     }
 
     private func receiveRequest(from connection: NWConnection) {
