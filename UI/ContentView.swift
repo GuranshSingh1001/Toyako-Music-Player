@@ -14,9 +14,7 @@ enum LibraryCategory: Hashable {
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var audioManager: AudioEngineManager
-
-    @StateObject private var library =
-        LocalLibrary()
+    @EnvironmentObject private var library: LocalLibrary
 
     @State private var
         selectedCategory:
@@ -25,7 +23,7 @@ struct ContentView: View {
     @State private var
         showFilePicker = false
 
-    @AppStorage("Toyako.NowPlayingPresented") private var showNowPlaying = false
+    @State private var showNowPlaying = false
 
     @State private var
         showNewPlaylistAlert = false
@@ -207,10 +205,6 @@ struct ContentView: View {
 
     private var commandHandlingContent: some View {
         presentedContent
-        .onAppear {
-            // Now Playing is a presentation state, not a preference to restore across launches.
-            showNowPlaying = false
-        }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandImportSongs)) { _ in
             showFilePicker = true
         }
