@@ -546,7 +546,7 @@ final class RemoteServer: ObservableObject {
 
         let bitDepth = Int(description.mBitsPerChannel)
         if bitDepth > 0, bitDepth <= 64 {
-            parts.append("\\(bitDepth)-bit")
+            parts.append("\(bitDepth)-bit")
         } else if description.mBytesPerPacket > 0, description.mFramesPerPacket > 0, format.sampleRate > 0 {
             let bitRate = Double(description.mBytesPerPacket) * 8.0
                 * format.sampleRate / Double(description.mFramesPerPacket)
@@ -564,7 +564,7 @@ final class RemoteServer: ObservableObject {
         }
 
         if format.channelCount > 0 {
-            parts.append(format.channelCount == 1 ? "Mono" : (format.channelCount == 2 ? "Stereo" : "\\(format.channelCount) ch"))
+            parts.append(format.channelCount == 1 ? "Mono" : (format.channelCount == 2 ? "Stereo" : "\(format.channelCount) ch"))
         }
 
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
