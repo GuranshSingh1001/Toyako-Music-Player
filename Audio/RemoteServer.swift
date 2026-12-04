@@ -93,6 +93,9 @@ final class RemoteServer: ObservableObject {
                     case .cancelled:
                         self?.isRunning = false
                         self?.port = 0
+                        self?.address = nil
+                        self?.accessToken = nil
+                        self?.accessURL = nil
                     default:
                         break
                     }
@@ -104,6 +107,8 @@ final class RemoteServer: ObservableObject {
             self.listener = listener
             listener.start(queue: queue)
         } catch {
+            accessToken = nil
+            accessURL = nil
             lastError = error.localizedDescription
         }
     }
@@ -180,7 +185,7 @@ final class RemoteServer: ObservableObject {
             switch state {
             case .ready:
                 self.receiveRequest(from: connection)
-            case .cancelled:
+            case .cancelled, .failed:
                 self.requestBuffers.removeValue(forKey: identifier)
                 self.activeConnections.removeValue(forKey: identifier)
             default:
