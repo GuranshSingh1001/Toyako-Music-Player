@@ -46,6 +46,44 @@ final class ToyakoHardeningTests: XCTestCase {
         XCTAssertNotEqual(first.id, second.id)
     }
 
+    func testRemovingTheCurrentQueueItemPointsToTheNextItem() {
+        let nextIndex = PlaybackQueueIndexing.nextIndexAfterRemoving(
+            currentIndex: 1,
+            removedOffsets: IndexSet(integer: 1),
+            remainingCount: 2
+        )
+
+        XCTAssertEqual(nextIndex, 1)
+    }
+
+    func testRemovingItemsBeforeTheCurrentQueueItemKeepsItsRelativePosition() {
+        let nextIndex = PlaybackQueueIndexing.nextIndexAfterRemoving(
+            currentIndex: 2,
+            removedOffsets: IndexSet([0]),
+            remainingCount: 2
+        )
+
+        XCTAssertEqual(nextIndex, 1)
+    }
+
+    func testSmartSearchKeepsExactMatchesAheadOfTypoMatches() {
+        let exact = LocalTrack(
+            url: URL(fileURLWithPath: "/Toyako/Beatles.mp3"),
+            title: "Beatles",
+            artist: "The Beatles"
+        )
+        let fuzzy = LocalTrack(
+            url: URL(fileURLWithPath: "/Toyako/Beetles.mp3"),
+            title: "Beetles",
+            artist: "The Beetles"
+        )
+
+        let results = SmartLibrarySearch.rank([fuzzy, exact], query: "Beatles")
+
+        XCTAssertEqual(results.first?.id, exact.id)
+        XCTAssertTrue(results.contains(where: { $0.id == fuzzy.id }))
+    }
+
     func testTTMLParserProducesTimedLines() {
         let content = """
         <tt xmlns="http://www.w3.org/ns/ttml">
