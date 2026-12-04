@@ -134,5 +134,5 @@ struct FolderBrowserView: View {
             .sorted { $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending }
 
         return (tracksInFolder.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, sortedSubfolders)
-    }    }
+    }
 }
