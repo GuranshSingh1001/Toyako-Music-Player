@@ -279,6 +279,14 @@ final class RemoteServer: ObservableObject {
             DispatchQueue.main.async {
                 self.sendJSON(connection, object: self.statePayload())
             }
+        case ("GET", "/api/lyrics"):
+            DispatchQueue.main.async {
+                guard let manager = self.audioManager else {
+                    self.sendJSON(connection, object: [])
+                    return
+                }
+                self.sendJSON(connection, object: self.lyricsPayload(manager.currentLyrics))
+            }
         case ("GET", "/api/artwork"):
             DispatchQueue.main.async {
                 guard let track = self.audioManager?.currentTrack else {
@@ -394,16 +402,16 @@ final class RemoteServer: ObservableObject {
         }
     }
 
-    private func statePayload() -> [String: Any] {
-        guard let manager = audioManager else { return ["available": false] }
-        let track = manager.currentTrack
-        let lyrics = manager.currentLyrics.map { line -> [String: Any] in
+    private func lyricsPayload(_ lines: [LyricLine]) -> [[String: Any]] {
+        lines.map { line in
             var value: [String: Any] = [
                 "time": line.time,
                 "endTime": line.endTime,
                 "text": line.text
             ]
-            if let romanized = line.romanized { value["romanized"] = romanized }
+            if let romanized = line.romanized {
+                value["romanized"] = romanized
+            }
             if !line.words.isEmpty {
                 value["words"] = line.words.map { word in
                     [
@@ -411,13 +419,23 @@ final class RemoteServer: ObservableObject {
                         "startTime": word.startTime,
                         "endTime": word.endTime,
                         "units": word.units.map { unit in
-                            ["text": unit.text, "startTime": unit.startTime, "endTime": unit.endTime, "romanized": unit.romanized as Any]
+                            [
+                                "text": unit.text,
+                                "startTime": unit.startTime,
+                                "endTime": unit.endTime,
+                                "romanized": unit.romanized ?? NSNull()
+                            ] as [String: Any]
                         }
                     ] as [String: Any]
                 }
             }
             return value
         }
+    }
+
+    private func statePayload() -> [String: Any] {
+        guard let manager = audioManager else { return ["available": false] }
+        let track = manager.currentTrack
 
         let queue = manager.queue.map { item in
             ["id": item.id.uuidString, "title": item.title, "artist": item.artist, "album": item.album]
@@ -441,8 +459,8 @@ final class RemoteServer: ObservableObject {
                 "artworkURL": track == nil ? NSNull() : "/api/artwork?token=\(accessToken ?? "")"
             ],
             "queue": queue,
-            "lyrics": lyrics,
-            "lyricsSource": manager.selectedLyricsSourceID as Any,
+            "lyrics": [],
+            "lyricsSource": manager.selectedLyricsSourceID ?? NSNull(),
             "settings": [
                 ToyakoPreferences.showRomanizationKey: defaults.bool(forKey: ToyakoPreferences.showRomanizationKey),
                 ToyakoPreferences.karaokeGlowKey: defaults.bool(forKey: ToyakoPreferences.karaokeGlowKey),
@@ -760,7 +778,7 @@ function renderLyrics(force=false){
 
 function renderQueue(){let q=state?.queue||[];$('queue').innerHTML=q.length?q.map((x,i)=>`<button type="button" class="queue-item ${x.id===state.track.id?'active':''}" data-index="${i}"><div>${escapeHTML(x.title)}</div><small>${escapeHTML(x.artist)}${x.album?' · '+escapeHTML(x.album):''}</small></button>`).join(''):'<div style="color:rgba(255,255,255,.5)">Queue is empty</div>';document.querySelectorAll('#queue .queue-item').forEach(el=>el.addEventListener('click',async()=>{await cmd('playQueue',{index:Number(el.dataset.index)});toggleQueue();}))}
 function render(){if(!state?.available)return;const trackChanged=lastTrackId!==state.track.id;document.querySelector('.main').classList.toggle('lyrics-mode',portraitLyrics&&window.innerWidth<=600);$('title').textContent=state.track.title||'Nothing Playing';$('artist').textContent=state.track.artist||'';$('audioInfo').textContent=state.track.audioInfo||'';$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));$('seek').max=state.duration||1;$('seek').value=Math.min(state.duration||1,localPosition);$('volume').value=state.volume??1;$('playPath').setAttribute('d',state.playing?'M7 5h4v14H7V5Zm6 0h4v14h-4V5Z':'M8 5v14l11-7L8 5Z');$('shuffle').classList.toggle('dim',!state.shuffle);$('repeat').classList.toggle('dim',state.repeat==='off');if(trackChanged){activeIndex=-1;lastLyricsSignature='';manualLyricsScroll=false;}renderArtwork();renderLyrics(trackChanged);renderQueue();lastTrackId=state.track.id}
-async function refresh(){try{let next=await api('/api/state');let wasPlaying=state?.playing;state=next;let now=Date.now();if(!wasPlaying||!state.playing)localPosition=state.position||0;else{localPosition=Math.max(0,state.position||0)}lastTick=now;render();$('error').style.display='none'}catch(e){showError(e)}}
+async function refresh(){try{let next=await api('/api/state');const needsLyrics=!state||state.track?.id!==next.track?.id||state.lyricsSource!==next.lyricsSource;next.lyrics=needsLyrics?await api('/api/lyrics'):(state.lyrics||[]);let wasPlaying=state?.playing;state=next;let now=Date.now();if(!wasPlaying||!state.playing)localPosition=state.position||0;else{localPosition=Math.max(0,state.position||0)}lastTick=now;render();$('error').style.display='none'}catch(e){showError(e)}}
 function toggleShuffle(){cmd('shuffle',{value:!state.shuffle})}
 function cycleRepeat(){let modes=['off','all','one'];let i=modes.indexOf(state.repeat);cmd('repeat',{value:modes[(i+1)%modes.length]})}
 function toggleQueue(){$('queuePanel').classList.toggle('open')}
