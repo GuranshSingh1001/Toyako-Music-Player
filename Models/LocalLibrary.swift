@@ -151,7 +151,8 @@ class LocalLibrary:
                 } else if scan.tracks.isEmpty && cachedTracks.isEmpty {
                     self.statusMessage = "No music found"
                 }
-            }        }
+            }
+        }
     }
 
     nonisolated
@@ -795,7 +796,7 @@ class LocalLibrary:
                             .lowercased()
 
                     return
-                        "\(album)_\(artist)"
+                        "\(album)\\u{1F}\(artist)"
                 }
             )
 
