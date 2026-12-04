@@ -125,7 +125,17 @@ final class RemoteServer: ObservableObject {
         let authorization = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }?
             .dropFirst("authorization:".count)
             .trimmingCharacters(in: .whitespaces)
-        return authorization == "Bearer \\(accessToken)"
+        if authorization == "Bearer \\(accessToken)" { return true }
+
+        // HTML image elements cannot attach Authorization headers. The state
+        // response therefore gives the artwork URL a short-lived query token.
+        if let requestLine = lines.first,
+           let path = requestLine.split(separator: " ").dropFirst().first,
+           let components = URLComponents(string: "http://localhost\\(path)"),
+           components.queryItems?.contains(where: { $0.name == "token" && $0.value == accessToken }) == true {
+            return true
+        }
+        return false
     }
 
     private func friendlyNetworkError(_ error: Error) -> String {
@@ -426,7 +436,7 @@ final class RemoteServer: ObservableObject {
                 "artist": track?.artist ?? "",
                 "album": track?.album ?? "",
                 "audioInfo": track.flatMap { audioFormatSummary(for: $0) } ?? "",
-                "artworkURL": track == nil ? NSNull() : "/api/artwork"
+                "artworkURL": track == nil ? NSNull() : "/api/artwork?token=\\(accessToken ?? "")"
             ],
             "queue": queue,
             "lyrics": lyrics,
