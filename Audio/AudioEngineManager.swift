@@ -36,6 +36,16 @@ struct LyricsSource: Identifiable, Equatable {
 
 class AudioEngineManager: ObservableObject {
 
+    private static let playbackPersistenceQueue = DispatchQueue(
+        label: "com.toyako.playback-persistence",
+        qos: .utility
+    )
+    private static let historyPersistenceQueue = DispatchQueue(
+        label: "com.toyako.history-persistence",
+        qos: .utility
+    )
+
+    private var itemStatusObservation: NSKeyValueObservation?
     private var player: AVQueuePlayer = AVQueuePlayer()
 
     private var timeObserverToken:
@@ -73,6 +83,8 @@ class AudioEngineManager: ObservableObject {
 
     @Published var isPlaying:
         Bool = false
+
+    @Published private(set) var playbackError: String?
 
     /// App playback volume used by the compact Now Playing volume slider.
     /// This is AVPlayer volume, not the device's system volume.
@@ -202,7 +214,7 @@ class AudioEngineManager: ObservableObject {
 
     private func saveRecentlyPlayedCache() {
         let value = recentlyPlayed
-        Task.detached(priority: .utility) {
+        Self.historyPersistenceQueue.async {
             ToyakoUnifiedCache.update { cache in
                 cache.recentlyPlayed = value
             }
@@ -229,10 +241,6 @@ class AudioEngineManager: ObservableObject {
         force: Bool = false
     ) {
 
-        guard currentTrack != nil else {
-            return
-        }
-
         if !force &&
             abs(currentTime - lastPersistedTime) < 2.0 {
             return
@@ -251,7 +259,7 @@ class AudioEngineManager: ObservableObject {
             repeatMode: repeatMode
         )
 
-        Task.detached(priority: .utility) {
+        Self.playbackPersistenceQueue.async {
             ToyakoUnifiedCache.savePlaybackState(state)
         }
     }
@@ -857,8 +865,8 @@ class AudioEngineManager: ObservableObject {
         // queue, remote command, or after returning from the background.
         guard activateAudioSessionForPlayback() else { return }
 
-        currentTrack =
-            track
+        currentTrack = track
+        playbackError = nil
         didFinishCurrentTrack = false
 
         recordRecentlyPlayed(track)
@@ -908,9 +916,31 @@ class AudioEngineManager: ObservableObject {
             AVPlayerItem
     ) {
 
-        isPlaying =
-            true
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = playerItem.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            DispatchQueue.main.async {
+                guard let self,
+                      self.player.currentItem === item,
+                      self.currentTrack?.id == track.id else {
+                    return
+                }
 
+                switch item.status {
+                case .readyToPlay:
+                    self.playbackError = nil
+                case .failed:
+                    self.player.pause()
+                    self.isPlaying = false
+                    self.playbackError = item.error?.localizedDescription ?? "This audio file could not be played."
+                    self.updatePlaybackState()
+                    self.savePlaybackState(force: true)
+                default:
+                    break
+                }
+            }
+        }
+
+        isPlaying = true
         currentTime =
             0
 
@@ -1922,6 +1952,8 @@ class AudioEngineManager: ObservableObject {
 
         detachTimeObserver()
         detachEndObserver()
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
 
         if let interruptionObserverToken {
             NotificationCenter.default.removeObserver(interruptionObserverToken)
