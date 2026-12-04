@@ -307,14 +307,15 @@ class AudioEngineManager: ObservableObject {
         queue = refreshedQueue
         originalQueue = refreshedOriginal
 
-        if let currentID = currentTrack?.id,
-           let currentIndex = queue.firstIndex(where: { $0.id == currentID }) {
-            queueIndex = currentIndex
+        let queueAnchorID = suspendedQueueTrackID ?? currentTrack?.id
+        if let queueAnchorID,
+           let anchorIndex = queue.firstIndex(where: { $0.id == queueAnchorID }) {
+            queueIndex = anchorIndex
         } else if currentTrack == nil {
             queueIndex = 0
         } else {
-            // If the current song was removed from the queue but still plays,
-            // queueIndex is the position of the next item.
+            // If the current song (or its suspended queue anchor) disappeared,
+            // queueIndex is the insertion point of the next item.
             queueIndex = max(0, min(queueIndex, queue.count))
         }
 
@@ -980,53 +981,31 @@ class AudioEngineManager: ObservableObject {
     // MARK: - Shuffle
 
     func toggleShuffle() {
-
         isShuffle.toggle()
 
-
-        guard
-            let current =
-                currentTrack
-        else {
-            return
-        }
-
+        let anchorID = suspendedQueueTrackID ?? currentTrack?.id
+        let anchorTrack = anchorID.flatMap { id in originalQueue.first(where: { $0.id == id }) }
 
         if isShuffle {
-
-            var pool =
-                originalQueue.filter {
-                    $0.id != current.id
-                }
-
-            pool.shuffle()
-
-            queue =
-                [current] +
-                pool
-
-            queueIndex =
-                0
-
+            var remaining = originalQueue.filter { $0.id != anchorID }
+            remaining.shuffle()
+            if let anchorTrack {
+                queue = [anchorTrack] + remaining
+                queueIndex = 0
+            } else {
+                queue = remaining
+                queueIndex = max(0, min(queueIndex, queue.count))
+            }
         } else {
-
-            queue =
-                originalQueue
-
-            queueIndex =
-                queue.firstIndex {
-                    $0.id ==
-                        current.id
-                }
-                ??
-                0
+            queue = originalQueue
+            if let anchorID, let anchorIndex = queue.firstIndex(where: { $0.id == anchorID }) {
+                queueIndex = anchorIndex
+            } else {
+                queueIndex = max(0, min(queueIndex, queue.count))
+            }
         }
 
-
-        savePlaybackState(
-            force:
-                true
-        )
+        savePlaybackState(force: true)
     }
 
 
