@@ -16,6 +16,11 @@ class LocalLibrary:
 
     private typealias FileFingerprint = ToyakoFileFingerprint
 
+    private static let playlistPersistenceQueue = DispatchQueue(
+        label: "com.toyako.playlist-persistence",
+        qos: .utility
+    )
+
     @Published var tracks:
         [LocalTrack] = []
 
@@ -134,8 +139,6 @@ class LocalLibrary:
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
-                guard !scan.tracks.isEmpty || !cachedTracks.isEmpty else { return }
-
                 let libraryChanged = scan.tracks != cachedTracks || scan.fingerprints != fingerprints
 
                 if libraryChanged {
@@ -143,11 +146,12 @@ class LocalLibrary:
                     self.cachedFingerprints = scan.fingerprints
                     self.cachedParserVersion = 3
                     self.rebuildGroups()
-                    self.statusMessage = "Indexed \(scan.tracks.count) tracks"
+                    self.statusMessage = "Indexed \\(scan.tracks.count) tracks"
                     self.saveUnifiedCache()
+                } else if scan.tracks.isEmpty && cachedTracks.isEmpty {
+                    self.statusMessage = "No music found"
                 }
-            }
-        }
+            }        }
     }
 
     nonisolated
@@ -172,7 +176,7 @@ class LocalLibrary:
 
         var files: [(url: URL, fingerprint: FileFingerprint)] = []
 
-        if let enumerator = fileManager.enumerator(
+        guard let enumerator = fileManager.enumerator(
             at: docs,
             includingPropertiesForKeys: [
                 .isRegularFileKey,
@@ -183,37 +187,26 @@ class LocalLibrary:
                 .skipsHiddenFiles,
                 .skipsPackageDescendants
             ]
-        ) {
-            while let url = enumerator.nextObject() as? URL {
-                guard audioExtensions.contains(
-                    url.pathExtension.lowercased()
-                ) else {
-                    continue
-                }
+        ) else {
+            // An unavailable enumerator is not evidence that the library was
+            // deleted. Preserve the last known-good index.
+            return (cachedTracks, cachedFingerprints)
+        }
 
-                guard let values = try? url.resourceValues(
-                    forKeys: [
-                        .isRegularFileKey,
-                        .fileSizeKey,
-                        .contentModificationDateKey
-                    ]
-                ),
-                values.isRegularFile == true else {
-                    continue
-                }
+        while let url = enumerator.nextObject() as? URL {
+            if Task.isCancelled { return (cachedTracks, cachedFingerprints) }
+            guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            guard let values = try? url.resourceValues(forKeys: [
+                .isRegularFileKey, .fileSizeKey, .contentModificationDateKey
+            ]), values.isRegularFile == true else { continue }
 
-                files.append(
-                    (
-                        url,
-                        FileFingerprint(
-                            size: UInt64(values.fileSize ?? 0),
-                            modified:
-                                values.contentModificationDate?
-                                    .timeIntervalSinceReferenceDate ?? 0
-                        )
-                    )
+            files.append((
+                url,
+                FileFingerprint(
+                    size: UInt64(values.fileSize ?? 0),
+                    modified: values.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0
                 )
-            }
+            ))
         }
 
         let currentFingerprints = Dictionary(
@@ -1217,20 +1210,14 @@ class LocalLibrary:
     }
 
     private func savePlaylists() {
+        let value = playlists
 
-        let value =
-            playlists
-
-        Task.detached(
-            priority:
-                .utility
-        ) {
-
-            ToyakoUnifiedCache.update {
-                cache in
-
-                cache.playlists =
-                    value
+        // The cache lock prevents simultaneous writes, but detached tasks do
+        // not preserve request order. Serialize playlist snapshots so an older
+        // edit can never finish after and overwrite a newer one.
+        Self.playlistPersistenceQueue.async {
+            ToyakoUnifiedCache.update { cache in
+                cache.playlists = value
             }
         }
     }
@@ -1252,8 +1239,8 @@ class LocalLibrary:
         value = value.replacingOccurrences(of: "、", with: ",")
         value = value.replacingOccurrences(of: " / ", with: ",")
         value = value.replacingOccurrences(of: ";", with: ",")
-        value = value.replacingOccurrences(of: "&", with: ",")
-        value = value.replacingOccurrences(of: "＆", with: ",")
+        // Ampersands also occur inside legitimate artist names (for example,
+        // "Simon & Garfunkel"), so do not treat them as universal separators.
 
         let parts = value.split(separator: ",", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
