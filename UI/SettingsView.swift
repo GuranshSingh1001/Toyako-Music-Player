@@ -170,10 +170,12 @@ struct SettingsView: View {
                     ))
                     .tint(.green)
 
-                    if remoteServer.isRunning, let address = remoteServer.address, remoteServer.port > 0 {
-                        LabeledContent("Web Remote", value: "http://\(address):\(remoteServer.port)")
+                    if remoteServer.isRunning, let accessURL = remoteServer.accessURL {
+                        LabeledContent("Secure Web Remote", value: accessURL)
                             .textSelection(.enabled)
-
+                        Text("Treat this link like a password. Anyone with it can control Toyako while Remote Control is enabled. Turning Remote Control off invalidates the link.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     } else if let error = remoteServer.lastError {
                         Text("Remote server error: \(error)")
                             .font(.caption)
