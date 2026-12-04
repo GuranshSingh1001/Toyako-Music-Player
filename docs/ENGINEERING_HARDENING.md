@@ -16,6 +16,7 @@ This branch is deliberately incremental. It does not redesign Toyako or change t
 - Kept artwork usable by the browser with a token-bearing artwork URL, since HTML image requests cannot attach an Authorization header.
 - Removed wildcard CORS and added response security headers.
 - Reworked request reading to accumulate split TCP segments, parse Content-Length, enforce a 256 KB request ceiling, and reject Transfer-Encoding.
+- Limited the listener to eight concurrent clients and closes stalled one-request connections after 15 seconds.
 - Validated command inputs and acknowledged commands only after the main-queue operation has run.
 - Moved reads of observable playback state onto the main queue.
 - Added an authorized lyrics endpoint. The browser now downloads lyric payloads only when the track or lyric source changes instead of retransmitting all lyrics every playback-state poll.
@@ -43,17 +44,19 @@ This branch is deliberately incremental. It does not redesign Toyako or change t
 - Avoided treating every ampersand as an artist separator.
 - Filtered LRC metadata headers, applied the LRC offset tag, and rejected invalid second fields.
 - Removed a force unwrap for the Documents directory.
+- Extended the import picker to accept LRC and TTML sidecars together with audio files, preserving their sibling filenames in the app's Music folder.
 - Constrained folder-browser navigation to the configured root and fixed sibling-folder prefix matching.
 
 ### iPad presentation and artwork caching
 
 - Scaled compact Now Playing spacing and artwork sizing for shorter Stage Manager windows; the system-volume slider is omitted in very short windows where it would force the controls below the viewport.
 - Added memory and disk budgets for downloaded artist artwork and made its disk-cache filenames URL-safe.
+- Bound fuzzy-search edit-distance work to the configured similarity threshold to avoid full-matrix work for obvious non-matches.
 
 ### Test/build infrastructure
 
 - Added a dedicated `ToyakoTests` XCTest target.
-- Added regression tests for LRC metadata filtering, offset handling, invalid timestamps, TTML parsing, and album identity collisions.
+- Added regression tests for LRC metadata filtering, offset handling, invalid timestamps, TTML parsing, album identity collisions, queue-removal indexing, and fuzzy-search ordering.
 - Added an XcodeGen shared scheme for the app and test target.
 - Added CI compilation of the app and XCTest bundle for the generic iOS Simulator SDK before the existing unsigned IPA archive step.
 - Corrected the XcodeGen asset-catalog source declaration so the catalog is included in the resources build phase.
