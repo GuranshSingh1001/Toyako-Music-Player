@@ -19,8 +19,12 @@ final class RemoteServer: ObservableObject {
     @Published private(set) var address: String?
     @Published private(set) var port: UInt16 = 0
     @Published private(set) var lastError: String?
+    @Published private(set) var accessURL: String?
 
     private var listener: NWListener?
+    private var accessToken: String?
+    private var requestBuffers: [ObjectIdentifier: Data] = [:]
+    private let maximumRequestBytes = 256 * 1024
     private weak var audioManager: AudioEngineManager?
     private let queue = DispatchQueue(label: "com.toyako.remote-server")
     // Keep the remote on one stable port so toggling it off/on does not change the URL.
@@ -48,6 +52,7 @@ final class RemoteServer: ObservableObject {
     func start() {
         guard listener == nil else { return }
         lastError = nil
+        accessToken = Self.makeAccessToken()
 
         do {
             guard let endpointPort = NWEndpoint.Port(rawValue: fixedPort) else {
@@ -68,12 +73,19 @@ final class RemoteServer: ObservableObject {
                         self?.isRunning = true
                         self?.port = listener.port?.rawValue ?? 0
                         self?.address = self?.localIPv4Address()
+                        if let address = self?.address,
+                           let port = self?.port,
+                           let token = self?.accessToken {
+                            self?.accessURL = "http://\\(address):\\(port)/?token=\\(token)"
+                        }
                         self?.lastError = nil
                     case .failed(let error):
                         self?.isRunning = false
                         self?.lastError = self?.friendlyNetworkError(error) ?? error.localizedDescription
                         self?.listener?.cancel()
                         self?.listener = nil
+                        self?.accessToken = nil
+                        self?.accessURL = nil
                     case .cancelled:
                         self?.isRunning = false
                         self?.port = 0
@@ -97,7 +109,23 @@ final class RemoteServer: ObservableObject {
         listener = nil
         isRunning = false
         address = nil
+        accessURL = nil
+        accessToken = nil
+        requestBuffers.removeAll()
         port = 0
+    }
+
+    private static func makeAccessToken() -> String {
+        (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+    }
+
+    private func isAuthorized(_ request: String) -> Bool {
+        guard let accessToken else { return false }
+        let lines = request.components(separatedBy: "\r\n")
+        let authorization = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }?
+            .dropFirst("authorization:".count)
+            .trimmingCharacters(in: .whitespaces)
+        return authorization == "Bearer \\(accessToken)"
     }
 
     private func friendlyNetworkError(_ error: Error) -> String {
@@ -128,25 +156,78 @@ final class RemoteServer: ObservableObject {
     }
 
     private func receiveRequest(from connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { connection.cancel(); return }
+            let identifier = ObjectIdentifier(connection)
             if let error {
+                self.requestBuffers.removeValue(forKey: identifier)
                 self.sendError(connection, status: 400, message: error.localizedDescription)
                 return
             }
-
-            guard let data, let request = String(data: data, encoding: .utf8) else {
-                if isComplete { self.sendError(connection, status: 400, message: "Invalid request") }
+            var buffer = self.requestBuffers[identifier] ?? Data()
+            if let data { buffer.append(data) }
+            guard buffer.count <= self.maximumRequestBytes else {
+                self.requestBuffers.removeValue(forKey: identifier)
+                self.sendError(connection, status: 413, message: "Request is too large")
                 return
             }
-
-            // A browser request is normally contained in one TCP read. If the
-            // headers/body are split, wait for the next chunk.
-            if !request.contains("\r\n\r\n") && !isComplete {
-                self.receiveRequest(from: connection)
+            let separator = Data([13, 10, 13, 10])
+            guard let headerRange = buffer.range(of: separator) else {
+                if isComplete {
+                    self.requestBuffers.removeValue(forKey: identifier)
+                    self.sendError(connection, status: 400, message: "Incomplete HTTP headers")
+                } else {
+                    self.requestBuffers[identifier] = buffer
+                    self.receiveRequest(from: connection)
+                }
                 return
             }
-
+            guard let header = String(data: buffer[..<headerRange.lowerBound], encoding: .utf8) else {
+                self.requestBuffers.removeValue(forKey: identifier)
+                self.sendError(connection, status: 400, message: "Invalid HTTP headers")
+                return
+            }
+            let headerLines = header.components(separatedBy: "\r\n")
+            if headerLines.dropFirst().contains(where: { $0.lowercased().hasPrefix("transfer-encoding:") }) {
+                self.requestBuffers.removeValue(forKey: identifier)
+                self.sendError(connection, status: 400, message: "Transfer-Encoding is not supported")
+                return
+            }
+            let lengthLine = headerLines.dropFirst().first { $0.lowercased().hasPrefix("content-length:") }
+            let contentLength: Int
+            if let lengthLine {
+                let rawLength = lengthLine.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
+                guard let parsed = Int(rawLength), parsed >= 0 else {
+                    self.requestBuffers.removeValue(forKey: identifier)
+                    self.sendError(connection, status: 400, message: "Invalid Content-Length")
+                    return
+                }
+                contentLength = parsed
+            } else {
+                contentLength = 0
+            }
+            let requiredLength = headerRange.upperBound + contentLength
+            guard requiredLength <= self.maximumRequestBytes else {
+                self.requestBuffers.removeValue(forKey: identifier)
+                self.sendError(connection, status: 413, message: "Request body is too large")
+                return
+            }
+            guard buffer.count >= requiredLength else {
+                if isComplete {
+                    self.requestBuffers.removeValue(forKey: identifier)
+                    self.sendError(connection, status: 400, message: "Incomplete HTTP request body")
+                } else {
+                    self.requestBuffers[identifier] = buffer
+                    self.receiveRequest(from: connection)
+                }
+                return
+            }
+            let requestData = Data(buffer.prefix(requiredLength))
+            self.requestBuffers.removeValue(forKey: identifier)
+            guard let request = String(data: requestData, encoding: .utf8) else {
+                self.sendError(connection, status: 400, message: "Invalid request encoding")
+                return
+            }
             self.handleHTTP(request, connection: connection)
         }
     }
@@ -166,6 +247,11 @@ final class RemoteServer: ObservableObject {
         let rawPath = String(tokens[1])
         let path = rawPath.components(separatedBy: "?").first ?? rawPath
 
+        if path.hasPrefix("/api/") && !isAuthorized(request) {
+            sendError(connection, status: 401, message: "Unauthorized. Open the secure remote link from Toyako Settings.")
+            return
+        }
+
         switch (method, path) {
         case ("GET", "/"):
             send(connection, status: 200, contentType: "text/html; charset=utf-8", body: Self.html)
@@ -178,22 +264,24 @@ final class RemoteServer: ObservableObject {
         case ("GET", "/icon-512.png"):
             sendWebIcon(connection, resource: "WebIcon-512", status: 200)
         case ("GET", "/api/state"):
-            sendJSON(connection, object: statePayload())
-        case ("GET", "/api/artwork"):
-            guard let track = audioManager?.currentTrack else {
-                sendError(connection, status: 404, message: "No artwork")
-                return
+            DispatchQueue.main.async {
+                self.sendJSON(connection, object: self.statePayload())
             }
-            Task {
-                var artwork = track.artworkData
-                if artwork == nil {
-                    artwork = await ArtworkStore.shared.data(for: track.url)
-                }
-                guard let artwork else {
+        case ("GET", "/api/artwork"):
+            DispatchQueue.main.async {
+                guard let track = self.audioManager?.currentTrack else {
                     self.sendError(connection, status: 404, message: "No artwork")
                     return
                 }
-                self.send(connection, status: 200, contentType: "image/jpeg", bodyData: self.normalizedJPEGData(artwork))
+                Task {
+                    var artwork = track.artworkData
+                    if artwork == nil { artwork = await ArtworkStore.shared.data(for: track.url) }
+                    guard let artwork else {
+                        self.sendError(connection, status: 404, message: "No artwork")
+                        return
+                    }
+                    self.send(connection, status: 200, contentType: "image/jpeg", bodyData: self.normalizedJPEGData(artwork))
+                }
             }
         case ("POST", "/api/command"):
             handleCommand(body, connection: connection)
@@ -205,90 +293,93 @@ final class RemoteServer: ObservableObject {
     }
 
     private func handleCommand(_ body: String, connection: NWConnection) {
-        guard
-            let data = body.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let command = object["command"] as? String,
-            let manager = audioManager
-        else {
+        guard let data = body.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let command = object["command"] as? String else {
             sendError(connection, status: 400, message: "Invalid command")
             return
         }
-
         DispatchQueue.main.async {
-            switch command {
-            case "play":
-                manager.playFromRemote()
-            case "pause":
-                manager.pauseFromRemote()
-            case "toggle":
-                manager.togglePlayPause()
-            case "next":
-                manager.forward()
-            case "previous":
-                manager.backward()
-            case "playQueue":
-                if let index = object["index"] as? Int {
-                    manager.playQueuedTrack(at: index)
-                }
-            case "seek":
-                if let position = object["position"] as? Double { manager.seek(to: position) }
-            case "volume":
-                if let value = object["value"] as? Double {
-                    // The Now Playing slider controls the iPad's actual output
-                    // volume, not AVPlayer's per-player attenuation. Forward
-                    // the request to the same MPVolumeView bridge used by the
-                    // native Now Playing screen.
-                    NotificationCenter.default.post(
-                        name: .toyakoRemoteSystemVolume,
-                        object: nil,
-                        userInfo: ["value": Float(value)]
-                    )
-                }
-            case "shuffle":
-                if let value = object["value"] as? Bool, value != manager.isShuffle { manager.toggleShuffle() }
-            case "repeat":
-                if let value = object["value"] as? String, let mode = RepeatMode(rawValue: value), mode != manager.repeatMode {
-                    manager.cycleRepeatMode(to: mode)
-                }
-            default:
-                break
+            guard let manager = self.audioManager else {
+                self.sendError(connection, status: 503, message: "Playback engine unavailable")
+                return
             }
+            switch command {
+            case "play": manager.playFromRemote()
+            case "pause": manager.pauseFromRemote()
+            case "toggle": manager.togglePlayPause()
+            case "next": manager.forward()
+            case "previous": manager.backward()
+            case "playQueue":
+                guard let index = object["index"] as? Int, manager.queue.indices.contains(index) else {
+                    self.sendError(connection, status: 400, message: "Invalid queue index")
+                    return
+                }
+                manager.playQueuedTrack(at: index)
+            case "seek":
+                guard let position = object["position"] as? Double, position.isFinite, position >= 0 else {
+                    self.sendError(connection, status: 400, message: "Invalid seek position")
+                    return
+                }
+                manager.seek(to: position)
+            case "volume":
+                guard let value = object["value"] as? Double, value.isFinite, (0...1).contains(value) else {
+                    self.sendError(connection, status: 400, message: "Volume must be between 0 and 1")
+                    return
+                }
+                NotificationCenter.default.post(name: .toyakoRemoteSystemVolume, object: nil, userInfo: ["value": Float(value)])
+            case "shuffle":
+                guard let value = object["value"] as? Bool else {
+                    self.sendError(connection, status: 400, message: "Invalid shuffle value")
+                    return
+                }
+                if value != manager.isShuffle { manager.toggleShuffle() }
+            case "repeat":
+                guard let value = object["value"] as? String, let mode = RepeatMode(rawValue: value) else {
+                    self.sendError(connection, status: 400, message: "Invalid repeat mode")
+                    return
+                }
+                if mode != manager.repeatMode { manager.cycleRepeatMode(to: mode) }
+            default:
+                self.sendError(connection, status: 400, message: "Unknown command")
+                return
+            }
+            self.sendJSON(connection, object: ["ok": true])
         }
-        sendJSON(connection, object: ["ok": true])
     }
 
     private func handleSettings(_ body: String, connection: NWConnection) {
-        guard
-            let data = body.data(using: .utf8),
-            let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
+        guard let data = body.data(using: .utf8),
+              let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             sendError(connection, status: 400, message: "Invalid settings")
             return
         }
-
-        let defaults = UserDefaults.standard
-        let boolKeys = [
-            ToyakoPreferences.showRomanizationKey,
-            ToyakoPreferences.karaokeGlowKey,
-            ToyakoPreferences.translationKey,
-            ToyakoPreferences.showAudioInfoKey,
-            ToyakoPreferences.bleedingEffectKey
-        ]
-        for key in boolKeys {
-            if let value = values[key] as? Bool { defaults.set(value, forKey: key) }
+        DispatchQueue.main.async {
+            let defaults = UserDefaults.standard
+            let boolKeys = [
+                ToyakoPreferences.showRomanizationKey,
+                ToyakoPreferences.karaokeGlowKey,
+                ToyakoPreferences.translationKey,
+                ToyakoPreferences.showAudioInfoKey,
+                ToyakoPreferences.bleedingEffectKey
+            ]
+            for key in boolKeys {
+                if let value = values[key] as? Bool { defaults.set(value, forKey: key) }
+            }
+            if let value = values[ToyakoPreferences.lyricsFontScaleKey] as? Double,
+               value.isFinite, (0.6...2.0).contains(value) {
+                defaults.set(value, forKey: ToyakoPreferences.lyricsFontScaleKey)
+            }
+            if let value = values[ToyakoPreferences.lyricsLineSpacingKey] as? Double,
+               value.isFinite, (8.0...80.0).contains(value) {
+                defaults.set(value, forKey: ToyakoPreferences.lyricsLineSpacingKey)
+            }
+            if let value = values[ToyakoPreferences.lyricsAnimationStyleKey] as? String,
+               LyricsAnimationStyle(rawValue: value) != nil {
+                defaults.set(value, forKey: ToyakoPreferences.lyricsAnimationStyleKey)
+            }
+            self.sendJSON(connection, object: ["ok": true])
         }
-        if let value = values[ToyakoPreferences.lyricsFontScaleKey] as? Double {
-            defaults.set(value, forKey: ToyakoPreferences.lyricsFontScaleKey)
-        }
-        if let value = values[ToyakoPreferences.lyricsLineSpacingKey] as? Double {
-            defaults.set(value, forKey: ToyakoPreferences.lyricsLineSpacingKey)
-        }
-        if let value = values[ToyakoPreferences.lyricsAnimationStyleKey] as? String {
-            defaults.set(value, forKey: ToyakoPreferences.lyricsAnimationStyleKey)
-        }
-
-        sendJSON(connection, object: ["ok": true])
     }
 
     private func statePayload() -> [String: Any] {
@@ -400,10 +491,13 @@ final class RemoteServer: ObservableObject {
         switch status {
         case 200: reason = "OK"
         case 400: reason = "Bad Request"
+        case 401: reason = "Unauthorized"
         case 404: reason = "Not Found"
+        case 413: reason = "Payload Too Large"
+        case 503: reason = "Service Unavailable"
         default: reason = "Server Error"
         }
-        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \\(status) \\(reason)\\r\\nContent-Type: \\(contentType)\\r\\nContent-Length: \\(bodyData.count)\\r\\nCache-Control: no-store\\r\\nX-Content-Type-Options: nosniff\\r\\nReferrer-Policy: no-referrer\\r\\nConnection: close\\r\\n\\r\\n"
         connection.send(content: Data(header.utf8) + bodyData, completion: .contentProcessed { _ in connection.cancel() })
     }
 
@@ -586,8 +680,10 @@ input[type="range"]{accent-color:white}
 <script>
 let state=null,localPosition=0,lastTick=Date.now(),activeIndex=-1,lastTrackId='',lastLyricsSignature='',manualLyricsScroll=false,portraitLyrics=false,deferredInstallPrompt=null;
 const $=id=>document.getElementById(id);
+const suppliedToken=new URLSearchParams(location.search).get('token');
+if(suppliedToken){sessionStorage.setItem('toyako.remote.token',suppliedToken);history.replaceState({},'',location.pathname);}
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));let m=Math.floor(s/60),sec=String(s%60).padStart(2,'0');return `${m}:${sec}`};
-async function api(path,options={}){let r=await fetch(path,{cache:'no-store',...options});if(!r.ok)throw new Error(await r.text());return r.json()}
+async function api(path,options={}){const headers={...(options.headers||{})};if(path.startsWith('/api/'))headers.Authorization='Bearer '+(sessionStorage.getItem('toyako.remote.token')||'');let r=await fetch(path,{cache:'no-store',...options,headers});if(r.status===401)throw new Error('Remote access expired or missing. Open the secure link from Toyako Settings again.');if(!r.ok)throw new Error(await r.text());return r.json()}
 async function cmd(command,extra={}){try{await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command,...extra})});await refresh()}catch(e){showError(e)}}
 function showError(e){$('error').textContent=e?.message||String(e);$('error').style.display='block';setTimeout(()=>$('error').style.display='none',3500)}
 function renderArtwork(){let wrap=$('artWrap');if(state?.track?.artworkURL){let img=wrap.querySelector('img');if(!img){img=document.createElement('img');img.className='art';wrap.replaceChildren(img)}let url=state.track.artworkURL+'?t='+encodeURIComponent(state.track.id);if(img.src!==location.origin+url)img.src=url;img.classList.toggle('paused',!state.playing);let bg=$('backdrop');bg.src=url;bg.classList.add('visible')}else{wrap.innerHTML='<div class="fallback">♪</div>';let bg=$('backdrop');bg.removeAttribute('src');bg.classList.remove('visible')}}
