@@ -204,82 +204,107 @@ struct ContentView: View {
     }
 
     private var commandHandlingContent: some View {
-        presentedContent
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandImportSongs)) { _ in
-            showFilePicker = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNewPlaylist)) { _ in
-            newPlaylistName = ""
-            showNewPlaylistAlert = true
-        }        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandToggleNowPlaying)) { _ in
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
-                showNowPlaying.toggle()
+        commandPresentationContent
+            .sheet(isPresented: $showQueue) {
+                QueueView()
+                    .environmentObject(audioManager)
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandRaiseVolume)) { _ in
-            NotificationCenter.default.post(name: .toyakoCommandAdjustSystemVolume, object: nil, userInfo: ["delta": Float(0.05)])
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandLowerVolume)) { _ in
-            NotificationCenter.default.post(name: .toyakoCommandAdjustSystemVolume, object: nil, userInfo: ["delta": Float(-0.05)])
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandTogglePlayback)) { _ in
-            audioManager.togglePlayPause()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandPreviousTrack)) { _ in
-            audioManager.backward()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNextTrack)) { _ in
-            audioManager.forward()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowNowPlaying)) { _ in
-            showNowPlaying = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowQueue)) { _ in
-            showQueue = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandOpenSettings)) { _ in
-            showSettings = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNavigate)) { notification in
-            guard let destination = notification.object as? String else { return }
-            switch destination {
-            case "home": selectedCategory = .home
-            case "tracks": selectedCategory = .tracks
-            case "albums": selectedCategory = .albums
-            case "artists": selectedCategory = .artists
-            case "playlists": selectedCategory = .allPlaylists
-            default: break
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                    .environmentObject(audioManager)
             }
-        }
-        .sheet(isPresented: $showQueue) {
-            QueueView()
-                .environmentObject(audioManager)
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
-                .environmentObject(audioManager)
-        }
-        .overlay {
-            AudioLifecycleObserver(library: library, scenePhase: scenePhase)
-                .frame(width: 0, height: 0)
-        }
-        .alert(
-            "Unable to Play Track",
-            isPresented: Binding(
-                get: { audioManager.playbackError != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        audioManager.clearPlaybackError()
+            .overlay {
+                AudioLifecycleObserver(library: library, scenePhase: scenePhase)
+                    .frame(width: 0, height: 0)
+            }
+            .alert(
+                "Unable to Play Track",
+                isPresented: Binding(
+                    get: { audioManager.playbackError != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            audioManager.clearPlaybackError()
+                        }
                     }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    audioManager.clearPlaybackError()
                 }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                audioManager.clearPlaybackError()
+            } message: {
+                Text(audioManager.playbackError ?? "This audio file could not be played.")
             }
-        } message: {
-            Text(audioManager.playbackError ?? "This audio file could not be played.")
-        }
+    }
+
+    private var commandPresentationContent: some View {
+        commandPlaybackContent
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowNowPlaying)) { _ in
+                showNowPlaying = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowQueue)) { _ in
+                showQueue = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandOpenSettings)) { _ in
+                showSettings = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNavigate)) { notification in
+                guard let destination = notification.object as? String else { return }
+                switch destination {
+                case "home": selectedCategory = .home
+                case "tracks": selectedCategory = .tracks
+                case "albums": selectedCategory = .albums
+                case "artists": selectedCategory = .artists
+                case "playlists": selectedCategory = .allPlaylists
+                default: break
+                }
+            }
+    }
+
+    private var commandPlaybackContent: some View {
+        commandVolumeContent
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandTogglePlayback)) { _ in
+                audioManager.togglePlayPause()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandPreviousTrack)) { _ in
+                audioManager.backward()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNextTrack)) { _ in
+                audioManager.forward()
+            }
+    }
+
+    private var commandVolumeContent: some View {
+        commandImportContent
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandRaiseVolume)) { _ in
+                NotificationCenter.default.post(
+                    name: .toyakoCommandAdjustSystemVolume,
+                    object: nil,
+                    userInfo: ["delta": Float(0.05)]
+                )
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandLowerVolume)) { _ in
+                NotificationCenter.default.post(
+                    name: .toyakoCommandAdjustSystemVolume,
+                    object: nil,
+                    userInfo: ["delta": Float(-0.05)]
+                )
+            }
+    }
+
+    private var commandImportContent: some View {
+        presentedContent
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandImportSongs)) { _ in
+                showFilePicker = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNewPlaylist)) { _ in
+                newPlaylistName = ""
+                showNewPlaylistAlert = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandToggleNowPlaying)) { _ in
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                    showNowPlaying.toggle()
+                }
+            }
     }
 
     private var mainTabView: some View {
