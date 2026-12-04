@@ -176,6 +176,7 @@ class LocalLibrary:
         ]
 
         var files: [(url: URL, fingerprint: FileFingerprint)] = []
+        var enumerationFailed = false
 
         guard let enumerator = fileManager.enumerator(
             at: docs,
@@ -187,7 +188,11 @@ class LocalLibrary:
             options: [
                 .skipsHiddenFiles,
                 .skipsPackageDescendants
-            ]
+            ],
+            errorHandler: { _, _ in
+                enumerationFailed = true
+                return false
+            }
         ) else {
             // An unavailable enumerator is not evidence that the library was
             // deleted. Preserve the last known-good index.
@@ -208,6 +213,12 @@ class LocalLibrary:
                     modified: values.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0
                 )
             ))
+        }
+
+        // An inaccessible subfolder means this is not a complete inventory.
+        // Preserve the previous index instead of treating unseen tracks as deleted.
+        if enumerationFailed || Task.isCancelled {
+            return (cachedTracks, cachedFingerprints)
         }
 
         let currentFingerprints = Dictionary(
@@ -258,6 +269,7 @@ class LocalLibrary:
             cachedParserVersion < metadataParserVersion
 
         for (index, file) in files.enumerated() {
+            if Task.isCancelled { return (cachedTracks, cachedFingerprints) }
             let path =
                 file.url.standardizedFileURL.path
 
@@ -370,11 +382,10 @@ class LocalLibrary:
                         changed.count
                     )
 
-                    while let value =
-                        await group.next() {
+                    while !Task.isCancelled,
+                          let value = await group.next() {
 
-                        values[value.0] =
-                            value.1
+                        values[value.0] = value.1
 
                         if next <
                             changed.count {
@@ -390,8 +401,15 @@ class LocalLibrary:
                         }
                     }
 
+                    if Task.isCancelled {
+                        group.cancelAll()
+                    }
                     return values
                 }
+
+            if Task.isCancelled {
+                return (cachedTracks, cachedFingerprints)
+            }
 
             for (index, track) in parsed {
                 result[index] = track
