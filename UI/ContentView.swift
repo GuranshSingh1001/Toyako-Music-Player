@@ -269,6 +269,23 @@ struct ContentView: View {
             AudioLifecycleObserver(library: library, scenePhase: scenePhase)
                 .frame(width: 0, height: 0)
         }
+        .alert(
+            "Unable to Play Track",
+            isPresented: Binding(
+                get: { audioManager.playbackError != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        audioManager.clearPlaybackError()
+                    }
+                }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                audioManager.clearPlaybackError()
+            }
+        } message: {
+            Text(audioManager.playbackError ?? "This audio file could not be played.")
+        }
     }
 
     private var mainTabView: some View {
