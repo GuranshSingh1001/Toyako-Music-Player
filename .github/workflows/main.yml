@@ -7,6 +7,10 @@ on:
       - hardening/ipad-engine-security-reliability
   workflow_dispatch:
 
+concurrency:
+  group: toyako-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
