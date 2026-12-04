@@ -15,12 +15,13 @@ targets:
 
     sources:
       - path: App
+        excludes:
+          - Assets.xcassets
       - path: Audio
       - path: Models
       - path: UI
-
-    resources:
       - path: App/Assets.xcassets
+        buildPhase: resources
 
     settings:
       GENERATE_INFOPLIST_FILE: "NO"
