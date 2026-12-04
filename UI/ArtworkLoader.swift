@@ -101,10 +101,38 @@ actor ArtworkStore {
                 if let sourceFingerprint {
                     try? sourceFingerprint.write(to: metadataFile, atomically: true, encoding: .utf8)
                 }
+                trimDiskCache(at: cacheDirectory, limitBytes: 256 * 1024 * 1024)
                 return downsampled
             }
         }
         return nil
+    }
+
+    nonisolated private static func trimDiskCache(at directory: URL, limitBytes: Int64) {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        var entries: [(url: URL, size: Int64, modified: Date)] = []
+        var totalBytes: Int64 = 0
+        for url in files where url.pathExtension.lowercased() == "jpg" {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+            let size = Int64(values.fileSize ?? 0)
+            entries.append((
+                url,
+                size,
+                values.contentModificationDate ?? .distantPast
+            ))
+            totalBytes += size
+        }
+
+        for entry in entries.sorted(by: { $0.modified < $1.modified }) where totalBytes > limitBytes {
+            try? FileManager.default.removeItem(at: entry.url)
+            try? FileManager.default.removeItem(at: entry.url.appendingPathExtension("meta"))
+            totalBytes -= entry.size
+        }
     }
 
     nonisolated private static func fingerprint(for url: URL) -> String? {
