@@ -9,12 +9,15 @@ struct DocumentPicker: UIViewControllerRepresentable {
         context: Context
     ) -> UIDocumentPickerViewController {
 
-        // .audio is intentionally used instead of individual
-        // types such as UTType.flac. This accepts audio files
-        // supported by the system without causing the
-        // UTType.flac compiler error.
+        // Accept audio plus matching LRC/TTML sidecars in the same import
+        // operation. Keeping the sidecars beside the copied audio file lets
+        // AudioEngineManager discover them using the existing filename rules.
+        let sidecarTypes = [
+            UTType(filenameExtension: "lrc", conformingTo: .text),
+            UTType(filenameExtension: "ttml", conformingTo: .xml)
+        ].compactMap { $0 }
         let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [.audio],
+            forOpeningContentTypes: [.audio] + sidecarTypes,
             asCopy: true
         )
 
