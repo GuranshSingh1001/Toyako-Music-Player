@@ -61,7 +61,7 @@ struct LocalTrack: Identifiable, Hashable, Codable {
 }
 
 struct AlbumGroup: Identifiable, Hashable {
-    var id: String { "\(name.lowercased())\\u{1F}\(artist.lowercased())" }
+    var id: String { "\(name.lowercased())\u{1F}\(artist.lowercased())" }
     let name: String
     let artist: String
     let artworkURL: URL?
