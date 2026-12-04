@@ -5,8 +5,6 @@ import Foundation
 /// On iPad, the system reveals this menu bar when the user swipes down from
 /// the top edge while using Windowed Apps or Stage Manager.
 struct ToyakoCommands: Commands {
-    @AppStorage("Toyako.NowPlayingPresented") private var isNowPlayingPresented = false
-
     var body: some Commands {
         CommandMenu("File") {
             Button("Import Songs…", systemImage: "square.and.arrow.down") {
@@ -52,9 +50,8 @@ struct ToyakoCommands: Commands {
 
             Divider()
 
-            Button(isNowPlayingPresented ? "Hide Now Playing" : "Show Now Playing",
-                   systemImage: "music.note") {
-                NotificationCenter.default.post(name: .toyakoCommandToggleNowPlaying, object: nil)
+            Button("Show Now Playing", systemImage: "music.note") {
+                NotificationCenter.default.post(name: .toyakoCommandShowNowPlaying, object: nil)
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
 
