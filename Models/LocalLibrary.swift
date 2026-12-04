@@ -146,7 +146,7 @@ class LocalLibrary:
                     self.cachedFingerprints = scan.fingerprints
                     self.cachedParserVersion = 3
                     self.rebuildGroups()
-                    self.statusMessage = "Indexed \\(scan.tracks.count) tracks"
+                    self.statusMessage = scan.tracks.isEmpty ? "No music found" : "Indexed \\(scan.tracks.count) tracks"
                     self.saveUnifiedCache()
                 } else if scan.tracks.isEmpty && cachedTracks.isEmpty {
                     self.statusMessage = "No music found"
