@@ -536,11 +536,38 @@ final class RemoteServer: ObservableObject {
     private static func makeAudioFormatSummary(for url: URL) -> String? {
         guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let format = file.fileFormat
-        guard format.sampleRate > 0 else { return nil }
-        let extensionName = url.pathExtension.uppercased()
-        let sampleRate = String(format: "%.1f kHz", format.sampleRate / 1000.0)
-        let channels = format.channelCount > 1 ? "Stereo" : "Mono"
-        return [extensionName, sampleRate, channels].filter { !$0.isEmpty }.joined(separator: " · ")
+        let description = format.streamDescription.pointee
+
+        var parts: [String] = []
+        let container = url.pathExtension.uppercased()
+        if !container.isEmpty {
+            parts.append(container)
+        }
+
+        let bitDepth = Int(description.mBitsPerChannel)
+        if bitDepth > 0, bitDepth <= 64 {
+            parts.append("\\(bitDepth)-bit")
+        } else if description.mBytesPerPacket > 0, description.mFramesPerPacket > 0, format.sampleRate > 0 {
+            let bitRate = Double(description.mBytesPerPacket) * 8.0
+                * format.sampleRate / Double(description.mFramesPerPacket)
+            if bitRate.isFinite, bitRate > 0 {
+                parts.append(String(format: "%.0f kbps", bitRate / 1000.0))
+            }
+        }
+
+        if format.sampleRate > 0, format.sampleRate.isFinite {
+            let kHz = format.sampleRate / 1000.0
+            let rate = kHz.rounded() == kHz
+                ? String(format: "%.0f kHz", kHz)
+                : String(format: "%.1f kHz", kHz)
+            parts.append(rate)
+        }
+
+        if format.channelCount > 0 {
+            parts.append(format.channelCount == 1 ? "Mono" : (format.channelCount == 2 ? "Stereo" : "\\(format.channelCount) ch"))
+        }
+
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func sendWebIcon(_ connection: NWConnection, resource: String, status: Int) {
