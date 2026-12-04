@@ -34,6 +34,13 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Install iOS simulator runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -downloadPlatform iOS
+          xcrun simctl list devices available
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
