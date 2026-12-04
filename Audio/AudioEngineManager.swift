@@ -32,6 +32,20 @@ struct LyricsSource: Identifiable, Equatable {
     let lyrics: [LyricLine]
 }
 
+// Pure queue-index calculation used when an active queue item is removed.
+// The returned value is the insertion point of the next item; it may equal
+// remainingCount when the removed item was the final queue element.
+enum PlaybackQueueIndexing {
+    static func nextIndexAfterRemoving(
+        currentIndex: Int,
+        removedOffsets: IndexSet,
+        remainingCount: Int
+    ) -> Int {
+        let removedBeforeCurrent = removedOffsets.filter { $0 < currentIndex }.count
+        return max(0, min(currentIndex - removedBeforeCurrent, remainingCount))
+    }
+}
+
 // MARK: - Audio Engine Manager
 
 class AudioEngineManager: ObservableObject {
@@ -663,8 +677,11 @@ class AudioEngineManager: ObservableObject {
                   let newAnchorIndex = queue.firstIndex(where: { $0.id == anchorID }) {
             queueIndex = newAnchorIndex
         } else {
-            let removedBeforeAnchor = offsets.filter { $0 < anchorIndex }.count
-            queueIndex = max(0, min(anchorIndex - removedBeforeAnchor, queue.count))
+            queueIndex = PlaybackQueueIndexing.nextIndexAfterRemoving(
+                currentIndex: anchorIndex,
+                removedOffsets: offsets,
+                remainingCount: queue.count
+            )
         }
 
         if removedActiveTrack {
