@@ -21,6 +21,7 @@ struct OfflineMusicApp: App {
     @UIApplicationDelegateAdaptor(ToyakoAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var audioManager = AudioEngineManager()
+    @StateObject private var library = LocalLibrary()
     @StateObject private var remoteServer = RemoteServer()
     @State private var systemVolume: Float = AVAudioSession.sharedInstance().outputVolume
     @AppStorage(ToyakoPreferences.appearanceKey) private var appearance = AppAppearance.system.rawValue
@@ -56,6 +57,7 @@ struct OfflineMusicApp: App {
                         .frame(width: 1, height: 1)
                         .opacity(0.01)
                 )
+                .environmentObject(library)
                 .environmentObject(audioManager)
                 .environmentObject(audioManager.clock)
                 .environmentObject(remoteServer)
