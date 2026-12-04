@@ -1270,8 +1270,8 @@ class LocalLibrary:
         value = value.replacingOccurrences(of: "、", with: ",")
         value = value.replacingOccurrences(of: " / ", with: ",")
         value = value.replacingOccurrences(of: ";", with: ",")
-        // Ampersands also occur inside legitimate artist names (for example,
-        // "Simon & Garfunkel"), so do not treat them as universal separators.
+        value = value.replacingOccurrences(of: "&", with: ",")
+        value = value.replacingOccurrences(of: "＆", with: ",")
 
         let parts = value.split(separator: ",", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
