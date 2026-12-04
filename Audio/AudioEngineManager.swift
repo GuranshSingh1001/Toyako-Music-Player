@@ -711,6 +711,8 @@ class AudioEngineManager: ObservableObject {
 
     func clearQueue() {
 
+        suspendedQueueTrackID = nil
+
         guard
             let current =
                 currentTrack
