@@ -259,119 +259,63 @@ class AudioEngineManager: ObservableObject {
 
     /// Replaces cached queue/current-track metadata with
     /// the latest library objects.
-    func synchronizeLibrary(
-        _ libraryTracks: [LocalTrack]
-    ) {
-
-        guard
-            !libraryTracks.isEmpty
-        else {
-            return
+    func synchronizeLibrary(_ libraryTracks: [LocalTrack]) {
+        func resolve(_ track: LocalTrack) -> LocalTrack? {
+            libraryTracks.first { $0.url.standardizedFileURL == track.url.standardizedFileURL }
+                ?? libraryTracks.first { $0.id == track.id }
         }
 
-        func resolve(
-            _ track: LocalTrack
-        ) -> LocalTrack? {
+        let previousCurrent = currentTrack
+        let refreshedQueue = queue.compactMap(resolve)
+        let refreshedOriginal = originalQueue.compactMap(resolve)
 
-            libraryTracks.first {
-                $0.url.standardizedFileURL ==
-                    track.url.standardizedFileURL
-            }
-            ??
-            libraryTracks.first {
-                $0.id == track.id
-            }
-        }
-
-
-        if let current = currentTrack,
-           let refreshed =
-                resolve(current) {
-
+        if let previousCurrent, let refreshed = resolve(previousCurrent) {
             let trackChanged =
-                current.title !=
-                    refreshed.title
-                ||
-                current.artist !=
-                    refreshed.artist
-                ||
-                current.album !=
-                    refreshed.album
-                ||
-                current.duration !=
-                    refreshed.duration
-                ||
-                current.artworkData !=
-                    refreshed.artworkData
+                previousCurrent.title != refreshed.title
+                || previousCurrent.artist != refreshed.artist
+                || previousCurrent.album != refreshed.album
+                || previousCurrent.duration != refreshed.duration
+                || previousCurrent.artworkData != refreshed.artworkData
 
+            currentTrack = refreshed
             if trackChanged {
-
-                currentTrack =
-                    refreshed
-
-                loadLyrics(
-                    for:
-                        refreshed
-                )
-
-                updateNowPlaying(
-                    track:
-                        refreshed
-                )
+                loadLyrics(for: refreshed)
+                updateNowPlaying(track: refreshed)
             }
+        } else if previousCurrent != nil {
+            // A completed library scan no longer contains the playing file.
+            player.pause()
+            detachTimeObserver()
+            detachEndObserver()
+            player.replaceCurrentItem(with: nil)
+            currentTrack = nil
+            isPlaying = false
+            didFinishCurrentTrack = false
+            currentTime = 0
+            playbackProgress = 0
+            currentLyrics = []
+            lyricsSources = []
+            selectedLyricsSourceID = nil
+            queue.removeAll()
+            originalQueue.removeAll()
+            queueIndex = 0
+            suspendedQueueTrackID = nil
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
 
+        queue = refreshedQueue
+        originalQueue = refreshedOriginal
 
-        let refreshedQueue =
-            queue.compactMap(resolve)
-
-        let refreshedOriginal =
-            originalQueue.compactMap(resolve)
-
-
-        if !refreshedQueue.isEmpty {
-
-            queue =
-                refreshedQueue
-
-            if let currentID =
-                currentTrack?.id,
-
-               let currentIndex =
-                queue.firstIndex(
-                    where:
-                        {
-                            $0.id ==
-                                currentID
-                        }
-                ) {
-
-                queueIndex =
-                    currentIndex
-
-            } else if let currentURL =
-                currentTrack?.url.standardizedFileURL,
-
-                      let currentIndex =
-                        queue.firstIndex(
-                            where:
-                                {
-                                    $0.url
-                                        .standardizedFileURL ==
-                                        currentURL
-                                }
-                        ) {
-
-                queueIndex =
-                    currentIndex
-            }
-        }
-
-
-        if !refreshedOriginal.isEmpty {
-
-            originalQueue =
-                refreshedOriginal
+        if let currentID = currentTrack?.id,
+           let currentIndex = queue.firstIndex(where: { $0.id == currentID }) {
+            queueIndex = currentIndex
+        } else if currentTrack == nil {
+            queueIndex = 0
+        } else {
+            // If the current song was removed from the queue but still plays,
+            // queueIndex is the position of the next item.
+            queueIndex = max(0, min(queueIndex, queue.count))
         }
 
         let refreshedHistory = recentlyPlayed.compactMap(resolve)
@@ -380,13 +324,7 @@ class AudioEngineManager: ObservableObject {
             saveRecentlyPlayedCache()
         }
 
-        if currentTrack != nil {
-
-            savePlaybackState(
-                force:
-                    true
-            )
-        }
+        savePlaybackState(force: true)
     }
 
 
@@ -650,251 +588,94 @@ class AudioEngineManager: ObservableObject {
 
     // MARK: - Queue
 
-    func enqueue(
-        _ tracks: [LocalTrack]
-    ) {
-
-        guard
-            !tracks.isEmpty
-        else {
-            return
-        }
-
+    func enqueue(_ tracks: [LocalTrack]) {
+        guard !tracks.isEmpty else { return }
 
         if queue.isEmpty {
-
-            originalQueue =
-                tracks
-
-            queue =
-                tracks
-
-            queueIndex =
-                0
-
-            play(
-                track:
-                    tracks[0]
-            )
-
-            savePlaybackState(
-                force:
-                    true
-            )
-
+            originalQueue = tracks
+            queue = tracks
+            queueIndex = 0
+            suspendedQueueTrackID = nil
+            play(track: tracks[0])
+            savePlaybackState(force: true)
             return
         }
 
+        let existingIDs = Set(queue.map(\.id))
+        let additions = tracks.filter { !existingIDs.contains($0.id) }
+        guard !additions.isEmpty else { return }
 
-        let existingIDs =
-            Set(
-                queue.map(\.id)
-            )
-
-        let additions =
-            tracks.filter {
-                !existingIDs.contains(
-                    $0.id
-                )
-            }
-
-        queue.append(
-            contentsOf:
-                additions
-        )
-
-        originalQueue =
-            queue
-
-        savePlaybackState(
-            force:
-                true
-        )
+        queue.append(contentsOf: additions)
+        let originalIDs = Set(originalQueue.map(\.id))
+        originalQueue.append(contentsOf: additions.filter { !originalIDs.contains($0.id) })
+        savePlaybackState(force: true)
     }
 
 
-    func playNext(
-        _ track: LocalTrack
-    ) {
-
-        guard
-            !queue.isEmpty
-        else {
-
-            enqueue(
-                [track]
-            )
-
+    func playNext(_ track: LocalTrack) {
+        guard !queue.isEmpty else {
+            enqueue([track])
             return
         }
+        guard !queue.contains(where: { $0.id == track.id }) else { return }
 
+        let anchorID = suspendedQueueTrackID ?? currentTrack?.id
+        let anchorIndex = anchorID.flatMap { id in queue.firstIndex(where: { $0.id == id }) }
+        let insertionIndex = anchorIndex.map { $0 + 1 } ?? max(0, min(queueIndex, queue.count))
+        queue.insert(track, at: insertionIndex)
 
-        if queue.contains(
-            where:
-                {
-                    $0.id ==
-                        track.id
-                }
-        ) {
-            return
-        }
-
-
-        let insertionIndex =
-            min(
-                queueIndex + 1,
-                queue.count
-            )
-
-        queue.insert(
-            track,
-            at:
-                insertionIndex
-        )
-
-        originalQueue =
-            queue
-
-        savePlaybackState(
-            force:
-                true
-        )
+        let originalInsertion = anchorID.flatMap { id in originalQueue.firstIndex(where: { $0.id == id }) }
+            .map { $0 + 1 } ?? originalQueue.count
+        originalQueue.insert(track, at: min(originalInsertion, originalQueue.count))
+        savePlaybackState(force: true)
     }
 
 
-    func removeFromQueue(
-        at offsets: IndexSet
-    ) {
+    func removeFromQueue(at offsets: IndexSet) {
+        guard !offsets.isEmpty else { return }
 
-        let currentID =
-            currentTrack?.id
+        let anchorID = suspendedQueueTrackID ?? currentTrack?.id
+        let anchorIndex = anchorID.flatMap { id in queue.firstIndex(where: { $0.id == id }) } ?? queueIndex
+        let activeTrackWasQueued = suspendedQueueTrackID == nil
+            && currentTrack.map { current in queue.contains(where: { $0.id == current.id }) } == true
+        let removedActiveTrack = activeTrackWasQueued && offsets.contains(queueIndex)
+        let removedIDs = Set(offsets.compactMap { queue.indices.contains($0) ? queue[$0].id : nil })
 
-        let removedCurrent =
-            offsets.contains(
-                queueIndex
-            )
+        queue.remove(atOffsets: offsets)
+        originalQueue.removeAll { removedIDs.contains($0.id) }
 
-        queue.remove(
-            atOffsets:
-                offsets
-        )
-
-
-        guard
-            !queue.isEmpty
-        else {
-
-            if let current =
-                currentTrack {
-
-                queue =
-                    [current]
-
-                queueIndex =
-                    0
-
-            } else {
-
-                queueIndex =
-                    0
-            }
-
-            originalQueue =
-                queue
-
-            savePlaybackState(
-                force:
-                    true
-            )
-
-            return
-        }
-
-
-        if removedCurrent,
-           let currentID,
-           let newIndex =
-                queue.firstIndex(
-                    where:
-                        {
-                            $0.id ==
-                                currentID
-                        }
-                ) {
-
-            queueIndex =
-                newIndex
-
+        if queue.isEmpty {
+            queueIndex = 0
+        } else if let anchorID,
+                  let newAnchorIndex = queue.firstIndex(where: { $0.id == anchorID }) {
+            queueIndex = newAnchorIndex
         } else {
-
-            let removedBeforeCurrent =
-                offsets.filter {
-                    $0 < queueIndex
-                }.count
-
-            queueIndex =
-                max(
-                    0,
-                    min(
-                        queueIndex -
-                            removedBeforeCurrent,
-                        queue.count - 1
-                    )
-                )
+            let removedBeforeAnchor = offsets.filter { $0 < anchorIndex }.count
+            queueIndex = max(0, min(anchorIndex - removedBeforeAnchor, queue.count))
         }
 
+        if removedActiveTrack {
+            suspendedQueueTrackID = nil
+        }
 
-        originalQueue =
-            queue
-
-        savePlaybackState(
-            force:
-                true
-        )
+        savePlaybackState(force: true)
     }
 
 
-    func moveQueue(
-        from source: IndexSet,
-        to destination: Int
-    ) {
+    func moveQueue(from source: IndexSet, to destination: Int) {
+        guard !source.isEmpty else { return }
 
-        guard
-            !source.isEmpty
-        else {
-            return
+        let anchorID = suspendedQueueTrackID ?? currentTrack?.id
+        queue.move(fromOffsets: source, toOffset: destination)
+
+        if let anchorID, let anchorIndex = queue.firstIndex(where: { $0.id == anchorID }) {
+            queueIndex = anchorIndex
+        } else {
+            queueIndex = max(0, min(queueIndex, queue.count))
         }
 
-        let currentID =
-            currentTrack?.id
-
-        queue.move(
-            fromOffsets:
-                source,
-
-            toOffset:
-                destination
-        )
-
-        queueIndex =
-            currentID.flatMap {
-                id in
-
-                queue.firstIndex {
-                    $0.id == id
-                }
-
-            }
-            ??
-            0
-
-        originalQueue =
-            queue
-
-        savePlaybackState(
-            force:
-                true
-        )
+        originalQueue = queue
+        savePlaybackState(force: true)
     }
 
 
@@ -1024,9 +805,8 @@ class AudioEngineManager: ObservableObject {
         }
 
 
-        originalQueue =
-            tracks
-
+        suspendedQueueTrackID = nil
+        originalQueue = tracks
 
         if isShuffle {
 
@@ -1178,15 +958,14 @@ class AudioEngineManager: ObservableObject {
     private func handleTrackEnded() {
         switch repeatMode {
         case .one:
-            play(track: queue.indices.contains(queueIndex) ? queue[queueIndex] : currentTrack ?? queue.first!)
-
+            guard let currentTrack else { return }
+            play(track: currentTrack)
         case .all:
             forward()
-
         case .off:
-            if queueIndex + 1 < queue.count {
-                forward()
-            } else {
+            let previousTrackID = currentTrack?.id
+            forward()
+            if currentTrack?.id == previousTrackID {
                 player.pause()
                 isPlaying = false
                 didFinishCurrentTrack = true
@@ -1339,33 +1118,18 @@ class AudioEngineManager: ObservableObject {
     // MARK: - Next
 
     func forward() {
+        if resumeQueueAfterStandalonePlay(direction: 1) { return }
 
-        if resumeQueueAfterStandalonePlay(direction: 1) {
-            return
-        }
+        let currentIsInQueue = queue.indices.contains(queueIndex)
+            && queue[queueIndex].id == currentTrack?.id
+        let nextIndex = currentIsInQueue ? queueIndex + 1 : queueIndex
 
-        if queueIndex + 1 <
-            queue.count {
-
-            queueIndex +=
-                1
-
-            play(
-                track:
-                    queue[queueIndex]
-            )
-
-        } else if repeatMode ==
-                    .all &&
-                    !queue.isEmpty {
-
-            queueIndex =
-                0
-
-            play(
-                track:
-                    queue[queueIndex]
-            )
+        if queue.indices.contains(nextIndex) {
+            queueIndex = nextIndex
+            play(track: queue[queueIndex])
+        } else if repeatMode == .all && !queue.isEmpty {
+            queueIndex = 0
+            play(track: queue[queueIndex])
         }
     }
 
