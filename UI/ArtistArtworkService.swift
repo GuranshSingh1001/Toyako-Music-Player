@@ -26,6 +26,11 @@ actor ArtistArtworkService {
     private let session: URLSession
     private let fileManager = FileManager.default
     private var memoryCache: [String: Data] = [:]
+    private var memoryAccessOrder: [String: UInt64] = [:]
+    private var memoryAccessCounter: UInt64 = 0
+    private var memoryCacheBytes = 0
+    private let memoryCacheLimitBytes = 32 * 1024 * 1024
+    private let diskCacheLimitBytes = 150 * 1024 * 1024
     private var inFlight: [String: Task<Data?, Never>] = [:]
     private static let manualMappingsKey = "Toyako.ArtistArtwork.ManualMappings"
 
@@ -73,7 +78,7 @@ actor ArtistArtworkService {
         UserDefaults.standard.set(mappings, forKey: Self.manualMappingsKey)
 
         let key = cacheKey(for: localName)
-        memoryCache[key] = data
+        storeInMemory(data, for: key)
         writeDiskCache(data, for: key)
         return true
     }
@@ -94,6 +99,9 @@ actor ArtistArtworkService {
     func clearCache() -> Int {
         let count = (try? fileManager.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil).count) ?? 0
         memoryCache.removeAll()
+        memoryAccessOrder.removeAll()
+        memoryCacheBytes = 0
+        memoryAccessCounter = 0
         try? fileManager.removeItem(at: cacheDirectory)
         return count
     }
@@ -110,10 +118,11 @@ actor ArtistArtworkService {
 
         let key = cacheKey(for: name)
         if let cached = memoryCache[key] {
+            touchMemoryCache(key)
             return FetchResult(data: cached)
         }
         if let cached = readDiskCache(for: key) {
-            memoryCache[key] = cached
+            storeInMemory(cached, for: key)
             return FetchResult(data: cached)
         }
 
@@ -123,7 +132,7 @@ actor ArtistArtworkService {
         if let selectedDeezerName = mappings[key] {
             if let result = await fetchFromDeezerDetailed(artistName: selectedDeezerName),
                let data = result.data {
-                memoryCache[key] = data
+                storeInMemory(data, for: key)
                 writeDiskCache(data, for: key)
                 return FetchResult(data: data)
             }
@@ -160,7 +169,7 @@ actor ArtistArtworkService {
     private func fetchNetwork(artistName: String, cacheKey: String) async -> Data? {
         let result = await fetchNetworkDetailed(artistName: artistName)
         if let data = result.data {
-            memoryCache[cacheKey] = data
+            storeInMemory(data, for: cacheKey)
             writeDiskCache(data, for: cacheKey)
         }
         return result.data
@@ -408,6 +417,28 @@ actor ArtistArtworkService {
             .joined(separator: " ")
     }
 
+    private func touchMemoryCache(_ key: String) {
+        memoryAccessCounter &+= 1
+        memoryAccessOrder[key] = memoryAccessCounter
+    }
+
+    private func storeInMemory(_ data: Data, for key: String) {
+        if let existing = memoryCache.removeValue(forKey: key) {
+            memoryCacheBytes -= existing.count
+        }
+        memoryCache[key] = data
+        memoryCacheBytes += data.count
+        touchMemoryCache(key)
+
+        while memoryCacheBytes > memoryCacheLimitBytes,
+              let oldestKey = memoryAccessOrder.min(by: { $0.value < $1.value })?.key {
+            memoryAccessOrder[oldestKey] = nil
+            if let removed = memoryCache.removeValue(forKey: oldestKey) {
+                memoryCacheBytes -= removed.count
+            }
+        }
+    }
+
     private func cacheKey(for artistName: String) -> String {
         let normalized = normalize(artistName)
         return normalized.data(using: .utf8)?.base64EncodedString() ?? artistName
@@ -423,7 +454,13 @@ actor ArtistArtworkService {
     }
 
     private func diskURL(for key: String) -> URL {
-        cacheDirectory.appendingPathComponent(key).appendingPathExtension("img")
+        // The Base64 preference key is retained for manual-mapping compatibility,
+        // but URL-safe substitutions prevent '/' from becoming a path separator.
+        let safeKey = key
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "=", with: "")
+        return cacheDirectory.appendingPathComponent(safeKey).appendingPathExtension("img")
     }
 
     private func readDiskCache(for key: String) -> Data? {
@@ -433,6 +470,29 @@ actor ArtistArtworkService {
 
     private func writeDiskCache(_ data: Data, for key: String) {
         try? data.write(to: diskURL(for: key), options: .atomic)
+        trimDiskCache()
+    }
+
+    private func trimDiskCache() {
+        guard let files = try? fileManager.contentsOfDirectory(
+            at: cacheDirectory,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        var entries: [(url: URL, size: Int64, modified: Date)] = []
+        var totalBytes: Int64 = 0
+        for url in files where url.pathExtension == "img" {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+            let size = Int64(values.fileSize ?? 0)
+            entries.append((url, size, values.contentModificationDate ?? .distantPast))
+            totalBytes += size
+        }
+
+        for entry in entries.sorted(by: { $0.modified < $1.modified }) where totalBytes > diskCacheLimitBytes {
+            try? fileManager.removeItem(at: entry.url)
+            totalBytes -= entry.size
+        }
     }
 
     private struct WikidataSearchResponse: Decodable {
