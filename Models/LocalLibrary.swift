@@ -796,7 +796,7 @@ class LocalLibrary:
                             .lowercased()
 
                     return
-                        "\(album)\\u{1F}\(artist)"
+                        "\(album)\u{1F}\(artist)"
                 }
             )
 
