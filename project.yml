@@ -52,3 +52,17 @@ targets:
       - target: Toyako
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.local.ToyakoTests
+
+schemes:
+  Toyako:
+    build:
+      targets:
+        Toyako: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ToyakoTests
+    archive:
+      config: Release
