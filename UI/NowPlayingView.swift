@@ -176,16 +176,19 @@ struct NowPlayingView: View {
     // MARK: - Compact Now Playing
 
     private func compactNowPlayingLayout(geometry: GeometryProxy) -> some View {
-        let horizontalInset: CGFloat = 32
+        let horizontalInset = min(32, max(16, geometry.size.width * 0.05))
         let availableWidth = max(0, geometry.size.width - horizontalInset * 2)
 
-        // Keep the lower control area anchored to the bottom. The artwork gets
-        // all remaining vertical space instead of being capped at 360pt.
-        let fixedBottomArea: CGFloat = 285
-        let topInset: CGFloat = 72
+        // Scale the reserved regions with the actual window height. Stage
+        // Manager windows can be much shorter than a full-screen iPad, so a
+        // fixed 220pt artwork floor would force controls below the viewport.
+        let layoutScale = min(1, max(0.68, geometry.size.height / 620))
+        let fixedBottomArea: CGFloat = 285 * layoutScale
+        let topInset: CGFloat = 72 * layoutScale
+        let minimumArtwork: CGFloat = geometry.size.height < 470 ? 96 : 160
         let artworkSize = min(
             availableWidth,
-            max(220, geometry.size.height - topInset - fixedBottomArea)
+            max(minimumArtwork, geometry.size.height - topInset - fixedBottomArea)
         )
 
         return VStack(spacing: 0) {
@@ -215,7 +218,7 @@ struct NowPlayingView: View {
             .gesture(dismissGesture(height: geometry.size.height))
 
             trackInformation
-                .padding(.top, 20)
+                .padding(.top, 20 * layoutScale)
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -227,22 +230,24 @@ struct NowPlayingView: View {
 
                 audioManager.seek(to: progress * duration)
             }
-            .padding(.top, 8)
+            .padding(.top, 8 * layoutScale)
 
             // Push the entire control group to the bottom. This is the key
             // change: no large empty region remains between volume and actions,
             // while the artwork expands into the space above it.
-            Spacer(minLength: 12)
+            Spacer(minLength: 8 * layoutScale)
 
             playbackControls(compact: true)
                 .frame(maxWidth: .infinity)
 
-            systemVolumeSlider
-                .padding(.top, 14)
+            if geometry.size.height >= 460 {
+                systemVolumeSlider
+                    .padding(.top, 14 * layoutScale)
+            }
 
             compactBottomActions
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+                .padding(.top, 8 * layoutScale)
+                .padding(.bottom, 6 * layoutScale)
         }
         .padding(.horizontal, horizontalInset)
         .padding(.top, topInset)
