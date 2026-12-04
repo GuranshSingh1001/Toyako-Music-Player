@@ -423,7 +423,7 @@ final class RemoteServer: ObservableObject {
                                 "text": unit.text,
                                 "startTime": unit.startTime,
                                 "endTime": unit.endTime,
-                                "romanized": unit.romanized ?? NSNull()
+                                "romanized": unit.romanized.map { $0 as Any } ?? NSNull()
                             ] as [String: Any]
                         }
                     ] as [String: Any]
@@ -460,7 +460,7 @@ final class RemoteServer: ObservableObject {
             ],
             "queue": queue,
             "lyrics": [],
-            "lyricsSource": manager.selectedLyricsSourceID ?? NSNull(),
+            "lyricsSource": manager.selectedLyricsSourceID.map { $0 as Any } ?? NSNull(),
             "settings": [
                 ToyakoPreferences.showRomanizationKey: defaults.bool(forKey: ToyakoPreferences.showRomanizationKey),
                 ToyakoPreferences.karaokeGlowKey: defaults.bool(forKey: ToyakoPreferences.karaokeGlowKey),
