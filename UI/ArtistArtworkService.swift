@@ -30,7 +30,7 @@ actor ArtistArtworkService {
     private var memoryAccessCounter: UInt64 = 0
     private var memoryCacheBytes = 0
     private let memoryCacheLimitBytes = 32 * 1024 * 1024
-    private let diskCacheLimitBytes = 150 * 1024 * 1024
+    private let diskCacheLimitBytes: Int64 = 150 * 1024 * 1024
     private var inFlight: [String: Task<Data?, Never>] = [:]
     private static let manualMappingsKey = "Toyako.ArtistArtwork.ManualMappings"
 
