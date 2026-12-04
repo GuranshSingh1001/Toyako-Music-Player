@@ -36,6 +36,12 @@ class LocalLibrary:
     @Published var statusMessage:
         String = "Scanning..."
 
+    @Published private(set) var hasCompletedInitialScan = false
+
+    var isReadyForPlaybackSynchronization: Bool {
+        !tracks.isEmpty || hasCompletedInitialScan
+    }
+
     private var cachedFingerprints: [String: FileFingerprint] = [:]
     private var cachedParserVersion: Int = 0
     private var albumArtworkSources: [String: URL] = [:]
@@ -139,6 +145,10 @@ class LocalLibrary:
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
+                if scan.completed {
+                    self.hasCompletedInitialScan = true
+                }
+
                 let libraryChanged = scan.tracks != cachedTracks || scan.fingerprints != fingerprints
 
                 if libraryChanged {
@@ -160,14 +170,14 @@ class LocalLibrary:
         cachedTracks: [LocalTrack],
         cachedFingerprints: [String: FileFingerprint],
         cachedParserVersion: Int
-    ) async -> (tracks: [LocalTrack], fingerprints: [String: FileFingerprint]) {
+    ) async -> (tracks: [LocalTrack], fingerprints: [String: FileFingerprint], completed: Bool) {
         let fileManager = FileManager.default
 
         guard let docs = fileManager.urls(
             for: .documentDirectory,
             in: .userDomainMask
         ).first else {
-            return (cachedTracks, cachedFingerprints)
+            return (cachedTracks, cachedFingerprints, false)
         }
 
         let audioExtensions: Set<String> = [
@@ -196,11 +206,11 @@ class LocalLibrary:
         ) else {
             // An unavailable enumerator is not evidence that the library was
             // deleted. Preserve the last known-good index.
-            return (cachedTracks, cachedFingerprints)
+            return (cachedTracks, cachedFingerprints, false)
         }
 
         while let url = enumerator.nextObject() as? URL {
-            if Task.isCancelled { return (cachedTracks, cachedFingerprints) }
+            if Task.isCancelled { return (cachedTracks, cachedFingerprints, false) }
             guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
             guard let values = try? url.resourceValues(forKeys: [
                 .isRegularFileKey, .fileSizeKey, .contentModificationDateKey
@@ -218,7 +228,7 @@ class LocalLibrary:
         // An inaccessible subfolder means this is not a complete inventory.
         // Preserve the previous index instead of treating unseen tracks as deleted.
         if enumerationFailed || Task.isCancelled {
-            return (cachedTracks, cachedFingerprints)
+            return (cachedTracks, cachedFingerprints, false)
         }
 
         let currentFingerprints = Dictionary(
@@ -254,7 +264,8 @@ class LocalLibrary:
            !cacheNeedsMetadataRepair {
             return (
                 cachedTracks,
-                cachedFingerprints
+                cachedFingerprints,
+                true
             )
         }
 
@@ -269,7 +280,7 @@ class LocalLibrary:
             cachedParserVersion < metadataParserVersion
 
         for (index, file) in files.enumerated() {
-            if Task.isCancelled { return (cachedTracks, cachedFingerprints) }
+            if Task.isCancelled { return (cachedTracks, cachedFingerprints, false) }
             let path =
                 file.url.standardizedFileURL.path
 
@@ -408,7 +419,7 @@ class LocalLibrary:
                 }
 
             if Task.isCancelled {
-                return (cachedTracks, cachedFingerprints)
+                return (cachedTracks, cachedFingerprints, false)
             }
 
             for (index, track) in parsed {
@@ -424,7 +435,8 @@ class LocalLibrary:
 
         return (
             result,
-            currentFingerprints
+            currentFingerprints,
+            true
         )
     }
 
