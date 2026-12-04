@@ -8,7 +8,7 @@ struct PlaylistAddSongsSheet: View {
     @State private var navigationPath: [URL] = []
 
     private var rootDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
     }
 
     var body: some View {
