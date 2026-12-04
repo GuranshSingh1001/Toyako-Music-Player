@@ -473,15 +473,62 @@ final class RemoteServer: ObservableObject {
     }
 
     private func statePayload() -> [String: Any] {
-        guard let manager = audioManager else { return ["available": false] }
-        let track = manager.currentTrack
-
-        let queue = manager.queue.map { item in
-            ["id": item.id.uuidString, "title": item.title, "artist": item.artist, "album": item.album]
+        guard let manager = audioManager else {
+            return ["available": false]
         }
 
+        let track = manager.currentTrack
+        let queueItems: [[String: Any]] = manager.queue.map { item in
+            let value: [String: Any] = [
+                "id": item.id.uuidString,
+                "title": item.title,
+                "artist": item.artist,
+                "album": item.album
+            ]
+            return value
+        }
+
+        let trackID = track?.id.uuidString ?? ""
+        let trackTitle = track?.title ?? "Nothing Playing"
+        let trackArtist = track?.artist ?? ""
+        let trackAlbum = track?.album ?? ""
+        let audioInfo = track.map { audioFormatSummary(for: $0) } ?? ""
+        let artworkURL: Any
+        if track == nil {
+            artworkURL = NSNull()
+        } else {
+            artworkURL = "/api/artwork?token=\(accessToken ?? "")"
+        }
+
+        let trackPayload: [String: Any] = [
+            "id": trackID,
+            "title": trackTitle,
+            "artist": trackArtist,
+            "album": trackAlbum,
+            "audioInfo": audioInfo,
+            "artworkURL": artworkURL
+        ]
+
         let defaults = UserDefaults.standard
-        return [
+        let settingsPayload: [String: Any] = [
+            ToyakoPreferences.showRomanizationKey: defaults.bool(forKey: ToyakoPreferences.showRomanizationKey),
+            ToyakoPreferences.karaokeGlowKey: defaults.bool(forKey: ToyakoPreferences.karaokeGlowKey),
+            ToyakoPreferences.translationKey: defaults.bool(forKey: ToyakoPreferences.translationKey),
+            ToyakoPreferences.showAudioInfoKey: defaults.bool(forKey: ToyakoPreferences.showAudioInfoKey),
+            ToyakoPreferences.bleedingEffectKey: defaults.bool(forKey: ToyakoPreferences.bleedingEffectKey),
+            ToyakoPreferences.lyricsFontScaleKey: defaults.double(forKey: ToyakoPreferences.lyricsFontScaleKey),
+            ToyakoPreferences.lyricsLineSpacingKey: defaults.double(forKey: ToyakoPreferences.lyricsLineSpacingKey),
+            ToyakoPreferences.lyricsAnimationStyleKey: defaults.string(forKey: ToyakoPreferences.lyricsAnimationStyleKey) ?? LyricsAnimationStyle.dynamic.rawValue
+        ]
+
+        let lyricsSource: Any
+        if let sourceID = manager.selectedLyricsSourceID {
+            lyricsSource = sourceID
+        } else {
+            lyricsSource = NSNull()
+        }
+
+        let payload: [String: Any] = [
             "available": true,
             "playing": manager.isPlaying,
             "position": manager.currentTime,
@@ -489,28 +536,13 @@ final class RemoteServer: ObservableObject {
             "volume": AVAudioSession.sharedInstance().outputVolume,
             "shuffle": manager.isShuffle,
             "repeat": manager.repeatMode.rawValue,
-            "track": [
-                "id": track?.id.uuidString ?? "",
-                "title": track?.title ?? "Nothing Playing",
-                "artist": track?.artist ?? "",
-                "album": track?.album ?? "",
-                "audioInfo": track.flatMap { audioFormatSummary(for: $0) } ?? "",
-                "artworkURL": track == nil ? NSNull() : "/api/artwork?token=\(accessToken ?? "")"
-            ],
-            "queue": queue,
-            "lyrics": [],
-            "lyricsSource": manager.selectedLyricsSourceID.map { $0 as Any } ?? NSNull(),
-            "settings": [
-                ToyakoPreferences.showRomanizationKey: defaults.bool(forKey: ToyakoPreferences.showRomanizationKey),
-                ToyakoPreferences.karaokeGlowKey: defaults.bool(forKey: ToyakoPreferences.karaokeGlowKey),
-                ToyakoPreferences.translationKey: defaults.bool(forKey: ToyakoPreferences.translationKey),
-                ToyakoPreferences.showAudioInfoKey: defaults.bool(forKey: ToyakoPreferences.showAudioInfoKey),
-                ToyakoPreferences.bleedingEffectKey: defaults.bool(forKey: ToyakoPreferences.bleedingEffectKey),
-                ToyakoPreferences.lyricsFontScaleKey: defaults.double(forKey: ToyakoPreferences.lyricsFontScaleKey),
-                ToyakoPreferences.lyricsLineSpacingKey: defaults.double(forKey: ToyakoPreferences.lyricsLineSpacingKey),
-                ToyakoPreferences.lyricsAnimationStyleKey: defaults.string(forKey: ToyakoPreferences.lyricsAnimationStyleKey) ?? LyricsAnimationStyle.dynamic.rawValue
-            ]
+            "track": trackPayload,
+            "queue": queueItems,
+            "lyrics": [Any](),
+            "lyricsSource": lyricsSource,
+            "settings": settingsPayload
         ]
+        return payload
     }
 
     private func audioFormatSummary(for track: LocalTrack) -> String? {
