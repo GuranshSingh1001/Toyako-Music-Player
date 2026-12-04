@@ -76,39 +76,63 @@ struct FolderBrowserView: View {
     private func loadContents() {
         guard !isLoaded else { return }
         
-        let currentTracks = library.tracks 
+        let currentTracks = library.tracks
         let path = currentURL.standardizedFileURL.path
+        let rootPath = rootURL.standardizedFileURL.path
         let url = currentURL
-        
+
+        guard path == rootPath || path.hasPrefix(rootPath + "/") else {
+            localTracks = []
+            subfolders = []
+            isLoaded = true
+            return
+        }
+
         Task {
-            let result = await computeFolders(tracks: currentTracks, path: path, url: url)
+            let result = await computeFolders(
+                tracks: currentTracks,
+                path: path,
+                rootPath: rootPath,
+                url: url
+            )
+            guard !Task.isCancelled else { return }
             self.localTracks = result.0
             self.subfolders = result.1
             self.isLoaded = true
         }
     }
     
-    nonisolated private func computeFolders(tracks: [LocalTrack], path: String, url: URL) async -> ([LocalTrack], [(url: URL, count: Int)]) {
+    nonisolated private func computeFolders(
+        tracks: [LocalTrack],
+        path: String,
+        rootPath: String,
+        url: URL
+    ) async -> ([LocalTrack], [(url: URL, count: Int)]) {
+        guard path == rootPath || path.hasPrefix(rootPath + "/") else {
+            return ([], [])
+        }
+
         let tracksInFolder = tracks.filter {
             $0.url.deletingLastPathComponent().standardizedFileURL.path == path
         }
-        
+
         var folderCounts: [URL: Int] = [:]
+        let descendantPrefix = path.hasSuffix("/") ? path : path + "/"
         for track in tracks {
             let trackDir = track.url.deletingLastPathComponent().standardizedFileURL.path
-            if trackDir.hasPrefix(path) && trackDir != path {
-                let relativePath = trackDir.replacingOccurrences(of: path + "/", with: "")
-                let firstComponent = relativePath.components(separatedBy: "/").first ?? ""
-                if !firstComponent.isEmpty {
-                    let subfolderURL = url.appendingPathComponent(firstComponent)
-                    folderCounts[subfolderURL, default: 0] += 1
-                }
-            }
+            // Require a path-component boundary so /Music/A cannot match
+            // /Music/Artist Extras.
+            guard trackDir.hasPrefix(descendantPrefix), trackDir != path else { continue }
+            let relativePath = String(trackDir.dropFirst(descendantPrefix.count))
+            let firstComponent = relativePath.components(separatedBy: "/").first ?? ""
+            guard !firstComponent.isEmpty else { continue }
+            let subfolderURL = url.appendingPathComponent(firstComponent)
+            folderCounts[subfolderURL, default: 0] += 1
         }
-        
+
         let sortedSubfolders = folderCounts.map { (url: $0.key, count: $0.value) }
-            .sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
-        
-        return (tracksInFolder.sorted { $0.title < $1.title }, sortedSubfolders)
-    }
+            .sorted { $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending }
+
+        return (tracksInFolder.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, sortedSubfolders)
+    }    }
 }
