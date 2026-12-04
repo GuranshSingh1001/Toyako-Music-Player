@@ -700,13 +700,19 @@ private struct AudioLifecycleObserver: View {
     var body: some View {
         Color.clear
             .onAppear {
-                synchronize()
+                synchronizeIfReady()
             }
             .onChange(of: library.tracks) { _, tracks in
+                guard library.isReadyForPlaybackSynchronization else { return }
                 audioManager.restoreIfPossible(from: tracks)
                 audioManager.synchronizeLibrary(tracks)
                 if let current = audioManager.currentTrack {
                     library.refreshArtwork(for: current)
+                }
+            }
+            .onChange(of: library.hasCompletedInitialScan) { _, completed in
+                if completed {
+                    synchronizeIfReady()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -716,7 +722,12 @@ private struct AudioLifecycleObserver: View {
             }
     }
 
-    private func synchronize() {
+    private func synchronizeIfReady() {
+        // A fresh library starts with an empty in-memory array while its first
+        // filesystem scan is deferred. Do not overwrite a saved playback queue
+        // with that placeholder empty state. A nonempty cached index or a
+        // completed initial scan is safe to reconcile.
+        guard library.isReadyForPlaybackSynchronization else { return }
         audioManager.restoreIfPossible(from: library.tracks)
         audioManager.synchronizeLibrary(library.tracks)
         if let current = audioManager.currentTrack {
