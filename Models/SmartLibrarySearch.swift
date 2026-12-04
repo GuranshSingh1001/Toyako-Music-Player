@@ -75,6 +75,7 @@ struct SmartLibrarySearch {
         for i in 1...a.count {
             var current = Array(repeating: sentinel, count: b.count + 1)
             current[0] = i
+            var rowMinimum = current[0]
 
             let lowerBound = max(1, i - maximumDistance)
             let upperBound = min(b.count, i + maximumDistance)
@@ -85,10 +86,11 @@ struct SmartLibrarySearch {
                         current[j - 1] + 1,
                         previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)
                     )
+                    rowMinimum = min(rowMinimum, current[j])
                 }
             }
 
-            if current.min() ?? sentinel > maximumDistance {
+            if rowMinimum > maximumDistance {
                 return sentinel
             }
             previous = current
