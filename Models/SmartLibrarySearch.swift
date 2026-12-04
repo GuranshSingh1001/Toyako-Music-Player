@@ -25,11 +25,21 @@ struct SmartLibrarySearch {
                 let overlap = queryTokens.intersection(tokens).count
                 if !queryTokens.isEmpty { best = max(best, weight * Double(overlap) / Double(queryTokens.count)) }
                 if normalizedQuery.count >= 3 {
-                    let distance = levenshtein(normalizedQuery, value)
                     let maxLen = max(normalizedQuery.count, value.count)
                     if maxLen > 0 {
-                        let similarity = 1.0 - Double(distance) / Double(maxLen)
-                        if similarity >= 0.72 { best = max(best, weight * similarity) }
+                        // A match below 0.72 similarity cannot contribute to the
+                        // ranking. Bound edit distance to that threshold so long
+                        // metadata fields do not allocate and fill a full matrix.
+                        let maximumUsefulDistance = Int(floor(Double(maxLen) * 0.28))
+                        let distance = levenshtein(
+                            normalizedQuery,
+                            value,
+                            maximumDistance: maximumUsefulDistance
+                        )
+                        if distance <= maximumUsefulDistance {
+                            let similarity = 1.0 - Double(distance) / Double(maxLen)
+                            best = max(best, weight * similarity)
+                        }
                     }
                 }
             }
@@ -46,17 +56,44 @@ struct SmartLibrarySearch {
             .joined(separator: " ")
     }
 
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
-        let a = Array(a), b = Array(b)
-        if a.isEmpty { return b.count }; if b.isEmpty { return a.count }
-        var prev = Array(0...b.count)
-        for i in 1...a.count {
-            var current = [i] + Array(repeating: 0, count: b.count)
-            for j in 1...b.count {
-                current[j] = min(prev[j] + 1, current[j-1] + 1, prev[j-1] + (a[i-1] == b[j-1] ? 0 : 1))
-            }
-            prev = current
+    private static func levenshtein(
+        _ lhs: String,
+        _ rhs: String,
+        maximumDistance: Int
+    ) -> Int {
+        let a = Array(lhs)
+        let b = Array(rhs)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        if abs(a.count - b.count) > maximumDistance {
+            return maximumDistance + 1
         }
-        return prev[b.count]
+
+        let sentinel = maximumDistance + 1
+        var previous = Array(0...b.count)
+
+        for i in 1...a.count {
+            var current = Array(repeating: sentinel, count: b.count + 1)
+            current[0] = i
+
+            let lowerBound = max(1, i - maximumDistance)
+            let upperBound = min(b.count, i + maximumDistance)
+            if lowerBound <= upperBound {
+                for j in lowerBound...upperBound {
+                    current[j] = min(
+                        previous[j] + 1,
+                        current[j - 1] + 1,
+                        previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)
+                    )
+                }
+            }
+
+            if current.min() ?? sentinel > maximumDistance {
+                return sentinel
+            }
+            previous = current
+        }
+
+        return previous[b.count]
     }
 }
