@@ -76,7 +76,7 @@ final class RemoteServer: ObservableObject {
                         if let address = self?.address,
                            let port = self?.port,
                            let token = self?.accessToken {
-                            self?.accessURL = "http://\\(address):\\(port)/?token=\\(token)"
+                            self?.accessURL = "http://\(address):\(port)/?token=\(token)"
                         }
                         self?.lastError = nil
                     case .failed(let error):
@@ -125,13 +125,13 @@ final class RemoteServer: ObservableObject {
         let authorization = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }?
             .dropFirst("authorization:".count)
             .trimmingCharacters(in: .whitespaces)
-        if authorization == "Bearer \\(accessToken)" { return true }
+        if authorization == "Bearer \(accessToken)" { return true }
 
         // HTML image elements cannot attach Authorization headers. The state
         // response therefore gives the artwork URL a short-lived query token.
         if let requestLine = lines.first,
            let path = requestLine.split(separator: " ").dropFirst().first,
-           let components = URLComponents(string: "http://localhost\\(path)"),
+           let components = URLComponents(string: "http://localhost\(path)"),
            components.queryItems?.contains(where: { $0.name == "token" && $0.value == accessToken }) == true {
             return true
         }
@@ -436,7 +436,7 @@ final class RemoteServer: ObservableObject {
                 "artist": track?.artist ?? "",
                 "album": track?.album ?? "",
                 "audioInfo": track.flatMap { audioFormatSummary(for: $0) } ?? "",
-                "artworkURL": track == nil ? NSNull() : "/api/artwork?token=\\(accessToken ?? "")"
+                "artworkURL": track == nil ? NSNull() : "/api/artwork?token=\(accessToken ?? "")"
             ],
             "queue": queue,
             "lyrics": lyrics,
@@ -507,7 +507,7 @@ final class RemoteServer: ObservableObject {
         case 503: reason = "Service Unavailable"
         default: reason = "Server Error"
         }
-        let header = "HTTP/1.1 \\(status) \\(reason)\\r\\nContent-Type: \\(contentType)\\r\\nContent-Length: \\(bodyData.count)\\r\\nCache-Control: no-store\\r\\nX-Content-Type-Options: nosniff\\r\\nReferrer-Policy: no-referrer\\r\\nConnection: close\\r\\n\\r\\n"
+        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8) + bodyData, completion: .contentProcessed { _ in connection.cancel() })
     }
 
