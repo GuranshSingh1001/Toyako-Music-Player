@@ -96,6 +96,10 @@ class AudioEngineManager: ObservableObject {
         player.volume = clamped
     }
 
+    func clearPlaybackError() {
+        playbackError = nil
+    }
+
     /// Fast-ticking playback position, kept off this object on purpose.
     /// See PlaybackClock above. Read/write it exactly like before
     /// (`currentTime = ...`) — these are passthroughs, not new call sites.
