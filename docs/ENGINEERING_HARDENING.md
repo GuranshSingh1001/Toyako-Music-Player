@@ -51,6 +51,7 @@ This branch is deliberately incremental. It does not redesign Toyako or change t
 
 - Scaled compact Now Playing spacing and artwork sizing for shorter Stage Manager windows; the system-volume slider is omitted in very short windows where it would force the controls below the viewport.
 - Added memory and disk budgets for downloaded artist artwork and made its disk-cache filenames URL-safe.
+- Added a 256 MB disk budget to the embedded album-artwork cache, which already used a 64 MB in-memory LRU.
 - Bound fuzzy-search edit-distance work to the configured similarity threshold to avoid full-matrix work for obvious non-matches.
 
 ### Test/build infrastructure
