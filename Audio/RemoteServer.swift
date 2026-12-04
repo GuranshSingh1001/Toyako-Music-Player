@@ -25,6 +25,8 @@ final class RemoteServer: ObservableObject {
     private var accessToken: String?
     private var requestBuffers: [ObjectIdentifier: Data] = [:]
     private let maximumRequestBytes = 256 * 1024
+    private var audioFormatCache: [UUID: String] = [:]
+    private var audioFormatRequests: Set<UUID> = []
     private weak var audioManager: AudioEngineManager?
     private let queue = DispatchQueue(label: "com.toyako.remote-server")
     // Keep the remote on one stable port so toggling it off/on does not change the URL.
@@ -455,10 +457,35 @@ final class RemoteServer: ObservableObject {
     }
 
     private func audioFormatSummary(for track: LocalTrack) -> String? {
-        guard let file = try? AVAudioFile(forReading: track.url) else { return nil }
+        if let cached = audioFormatCache[track.id] {
+            return cached.isEmpty ? nil : cached
+        }
+
+        guard !audioFormatRequests.contains(track.id) else { return nil }
+        audioFormatRequests.insert(track.id)
+
+        let trackID = track.id
+        let url = track.url
+        Task.detached(priority: .utility) { [weak self] in
+            let summary = Self.makeAudioFormatSummary(for: url)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.audioFormatRequests.remove(trackID)
+                self.audioFormatCache[trackID] = summary ?? ""
+                if self.audioFormatCache.count > 128,
+                   let obsoleteID = self.audioFormatCache.keys.first(where: { $0 != trackID }) {
+                    self.audioFormatCache.removeValue(forKey: obsoleteID)
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func makeAudioFormatSummary(for url: URL) -> String? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let format = file.fileFormat
         guard format.sampleRate > 0 else { return nil }
-        let extensionName = track.url.pathExtension.uppercased()
+        let extensionName = url.pathExtension.uppercased()
         let sampleRate = String(format: "%.1f kHz", format.sampleRate / 1000.0)
         let channels = format.channelCount > 1 ? "Stereo" : "Mono"
         return [extensionName, sampleRate, channels].filter { !$0.isEmpty }.joined(separator: " · ")
