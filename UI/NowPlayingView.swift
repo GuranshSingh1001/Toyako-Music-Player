@@ -730,10 +730,10 @@ private struct SmoothLyricsView: View {
     @State private var translationConfiguration: TranslationSession.Configuration?
     @AppStorage(ToyakoPreferences.lyricsFontScaleKey) private var lyricsFontScale = 1.0
     @AppStorage(ToyakoPreferences.lyricsLineSpacingKey) private var lyricsLineSpacing = 30.0
-    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
+    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.apple.rawValue
 
     private var animationStyle: LyricsAnimationStyle {
-        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .dynamic
+        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .apple
     }
 
     // Start moving the upcoming line into place before its timestamp. The
@@ -741,9 +741,8 @@ private struct SmoothLyricsView: View {
     // the new line has already become active.
     private var scrollLeadTime: TimeInterval {
         switch animationStyle {
-        case .dynamic: return 0.58
-        case .smooth: return 0.68
-        case .minimal: return 0.28
+        case .apple: return 0.62
+        case .expressive: return 0.72
         }
     }
 
@@ -878,9 +877,15 @@ private struct SmoothLyricsView: View {
                 // timestamp. By the time the audio reaches that line, the
                 // scroll has already settled, so there is no visible "catch-up"
                 // after the lyric changes.
-                let duration: Double = animationStyle == .minimal ? 0.28 : (animationStyle == .smooth ? 0.58 : 0.52)
-                withAnimation(.timingCurve(0.16, 0.78, 0.24, 1.0, duration: duration)) {
-                    proxy.scrollTo(newID, anchor: .center)
+                switch animationStyle {
+                case .apple:
+                    withAnimation(.timingCurve(0.16, 0.78, 0.24, 1.0, duration: 0.58)) {
+                        proxy.scrollTo(newID, anchor: .center)
+                    }
+                case .expressive:
+                    withAnimation(.spring(response: 0.68, dampingFraction: 0.86)) {
+                        proxy.scrollTo(newID, anchor: .center)
+                    }
                 }
             }
         }
@@ -1033,11 +1038,9 @@ private struct SmoothLyricsView: View {
             }
         }
         .animation(
-            animationStyle == .minimal
-                ? .easeInOut(duration: 0.20)
-                : animationStyle == .smooth
-                        ? .smooth(duration: 0.52)
-                        : .timingCurve(0.16, 0.78, 0.24, 1.0, duration: 0.48),
+            animationStyle == .apple
+                ? .timingCurve(0.16, 0.78, 0.24, 1.0, duration: 0.48)
+                : .spring(response: 0.48, dampingFraction: 0.78),
             value: state
         )
     }
@@ -1071,18 +1074,23 @@ private struct SmoothLyricsView: View {
     }
 
     private func lineScale(_ state: LyricLineState) -> CGFloat {
-        switch state {
-        case .active: return 1.0
-        case .future: return 0.985
-        case .past: return 0.972
+        switch (animationStyle, state) {
+        case (.apple, .active): return 1.0
+        case (.apple, .future): return 0.985
+        case (.apple, .past): return 0.972
+        case (.expressive, .active): return 1.025
+        case (.expressive, .future): return 0.97
+        case (.expressive, .past): return 0.95
         }
     }
 
     private func lineOffset(_ state: LyricLineState) -> CGFloat {
-        switch state {
-        case .active: return 0
-        case .future: return 3
-        case .past: return -14
+        switch (animationStyle, state) {
+        case (.apple, .active), (.expressive, .active): return 0
+        case (.apple, .future): return 3
+        case (.apple, .past): return -14
+        case (.expressive, .future): return 7
+        case (.expressive, .past): return -18
         }
     }
 
@@ -1249,10 +1257,10 @@ private struct JapaneseLyricUnitView: View {
 
     @AppStorage(ToyakoPreferences.showRomanizationKey) private var storedShowRomanization = true
     @AppStorage(ToyakoPreferences.karaokeGlowKey) private var karaokeGlow = true
-    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
+    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.apple.rawValue
 
     private var animationStyle: LyricsAnimationStyle {
-        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .dynamic
+        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .apple
     }
 
     private var isActive: Bool {
@@ -1278,30 +1286,45 @@ private struct JapaneseLyricUnitView: View {
 
     private var activeOffset: CGFloat {
         switch animationStyle {
-        case .dynamic: return -4 * CGFloat(sin(.pi * progress))
-        case .smooth: return -3 * CGFloat(sin(.pi * progress))
-        case .minimal: return 0
+        case .apple: return 0
+        case .expressive: return -5 * CGFloat(sin(.pi * progress))
         }
     }
 
     private var activeScale: CGFloat {
         switch animationStyle {
-        case .dynamic: return CGFloat(progress) * 0.006
-        case .smooth: return CGFloat(progress) * 0.0045
-        case .minimal: return 0
+        case .apple: return 0
+        case .expressive: return CGFloat(progress) * 0.018
         }
+    }
+
+    private var baseGlyphOpacity: Double {
+        animationStyle == .apple && isActive ? 0.28 : glyphOpacity
     }
 
     var body: some View {
         VStack(spacing: 1) {
             Text(unit.text)
                 .font(japaneseFont)
-                .foregroundStyle(.primary.opacity(glyphOpacity))
+                .foregroundStyle(.primary.opacity(baseGlyphOpacity))
+                .overlay(alignment: .leading) {
+                    if animationStyle == .apple && isActive && progress > 0 {
+                        Text(unit.text)
+                            .font(japaneseFont)
+                            .foregroundStyle(.primary)
+                            .mask(alignment: .leading) {
+                                GeometryReader { geometry in
+                                    Rectangle()
+                                        .frame(width: geometry.size.width * progress)
+                                }
+                            }
+                    }
+                }
                 .offset(y: activeOffset)
                 .scaleEffect(1 + activeScale)
                 .shadow(
-                    color: .primary.opacity(karaokeGlow && progress > 0 ? 0.72 * progress : 0),
-                    radius: karaokeGlow && progress > 0 ? (animationStyle == .dynamic ? 9.0 : (animationStyle == .smooth ? 7.0 : 5.0)) : 0
+                    color: .primary.opacity(karaokeGlow && animationStyle == .expressive && progress > 0 ? 0.82 * progress : 0),
+                    radius: karaokeGlow && animationStyle == .expressive && progress > 0 ? 11.0 : 0
                 )
 
             if storedShowRomanization && showRomanization, let romanized = unit.romanized,
@@ -1349,10 +1372,10 @@ private struct WordRiseReveal: View {
     let riseAmplitude: CGFloat
 
     @AppStorage(ToyakoPreferences.karaokeGlowKey) private var karaokeGlow = true
-    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
+    @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.apple.rawValue
 
     private var animationStyle: LyricsAnimationStyle {
-        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .dynamic
+        LyricsAnimationStyle(rawValue: lyricsAnimationStyle) ?? .apple
     }
 
     private var activeProgress: Double {
@@ -1374,12 +1397,25 @@ private struct WordRiseReveal: View {
     var body: some View {
         Text(word.text)
             .font(font)
-            .foregroundStyle(.primary.opacity(opacity))
-            .offset(y: animationStyle == .dynamic || animationStyle == .smooth ? -riseAmplitude * CGFloat(activeProgress) : (0))
-            .scaleEffect(animationStyle == .minimal ? 1 : 1 + CGFloat(activeProgress) * (animationStyle == .dynamic ? 0.006 : 0.004), anchor: .center)
+            .foregroundStyle(.primary.opacity(animationStyle == .apple && isActive ? 0.28 : opacity))
+            .overlay(alignment: .leading) {
+                if animationStyle == .apple && isActive && activeProgress > 0 {
+                    Text(word.text)
+                        .font(font)
+                        .foregroundStyle(.primary)
+                        .mask(alignment: .leading) {
+                            GeometryReader { geometry in
+                                Rectangle()
+                                    .frame(width: geometry.size.width * min(1, max(0, (currentTime - word.startTime) / max(0.001, word.endTime - word.startTime))))
+                            }
+                        }
+                }
+            }
+            .offset(y: animationStyle == .expressive ? -riseAmplitude * 1.7 * CGFloat(activeProgress) : 0)
+            .scaleEffect(1 + CGFloat(activeProgress) * (animationStyle == .expressive ? 0.018 : 0), anchor: .center)
             .shadow(
-                color: .primary.opacity(karaokeGlow && activeProgress > 0 ? 0.68 * activeProgress : 0),
-                radius: karaokeGlow && activeProgress > 0 ? (animationStyle == .dynamic ? 8.0 : 6.0) : 0
+                color: .primary.opacity(karaokeGlow && animationStyle == .expressive && activeProgress > 0 ? 0.82 * activeProgress : 0),
+                radius: karaokeGlow && animationStyle == .expressive && activeProgress > 0 ? 10.0 : 0
             )
             .fixedSize(horizontal: true, vertical: false)
     }
