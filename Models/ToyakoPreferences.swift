@@ -22,7 +22,7 @@ struct ToyakoPreferences {
             karaokeGlowKey: true,
             lyricsFontScaleKey: 1.0,
             lyricsLineSpacingKey: 30.0,
-            lyricsAnimationStyleKey: "dynamic",
+            lyricsAnimationStyleKey: "apple",
             showAudioInfoKey: true,
             translationKey: false,
             automaticArtistArtworkKey: false,
@@ -32,25 +32,25 @@ struct ToyakoPreferences {
             liquidGlassKey: true
         ])
 
-        // Classic was removed because it was visually too close to Smooth.
-        if UserDefaults.standard.string(forKey: lyricsAnimationStyleKey) == "classic" {
-            UserDefaults.standard.set("smooth", forKey: lyricsAnimationStyleKey)
+        // Replace the retired Dynamic/Smooth/Minimal styles with Apple's
+        // word-reveal animation. Keep existing installs on a valid style.
+        let savedLyricsStyle = UserDefaults.standard.string(forKey: lyricsAnimationStyleKey)
+        if savedLyricsStyle == nil || ["dynamic", "smooth", "minimal", "classic"].contains(savedLyricsStyle ?? "") {
+            UserDefaults.standard.set("apple", forKey: lyricsAnimationStyleKey)
         }
     }
 }
 
 enum LyricsAnimationStyle: String, CaseIterable, Identifiable {
-    case dynamic
-    case smooth
-    case minimal
+    case apple
+    case expressive
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .dynamic: "Dynamic"
-        case .smooth: "Smooth"
-        case .minimal: "Minimal"
+        case .apple: "Apple"
+        case .expressive: "Expressive"
         }
     }
 }
