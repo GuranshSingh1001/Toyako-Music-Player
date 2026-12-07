@@ -20,7 +20,9 @@
           "size": 1928642,
           "localizedDescription": "Toyako 2.1.0 — improved Artists library, artist details, and dynamic artwork and layouts."
         }
-      ]
+      ],
+      "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
     }
-  ]
+  ],
+  "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
 }
