@@ -1,0 +1,64 @@
+name: Update LiveContainer source
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  update-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update source metadata from the published release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const release = context.payload.release;
+            const asset = release.assets.find(a => a.name.toLowerCase().endsWith('.ipa'));
+            if (!asset) {
+              core.setFailed('No .ipa asset found on this release. Attach the IPA before publishing.');
+              return;
+            }
+
+            const path = 'livecontainer-source.json';
+            const { data: file } = await github.rest.repos.getContent({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path
+            });
+            const source = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+            const app = source.apps.find(a => a.bundleIdentifier === 'com.local.Toyako');
+            if (!app) throw new Error('Toyako app entry was not found in the source.');
+
+            const version = release.tag_name.replace(/^v/, '');
+            const date = release.published_at || new Date().toISOString();
+            const notes = release.body || `Toyako ${version}`;
+            const newVersion = {
+              version,
+              date,
+              downloadURL: asset.browser_download_url,
+              size: asset.size,
+              localizedDescription: notes
+            };
+
+            const previous = Array.isArray(app.versions) ? app.versions : [];
+            app.versions = [newVersion, ...previous.filter(v => v.version !== version)].slice(0, 20);
+            app.version = version;
+            app.versionDate = date;
+            app.versionDescription = notes;
+            app.downloadURL = asset.browser_download_url;
+            app.size = asset.size;
+            app.localizedDescription = app.localizedDescription || 'Your music. Your device. No internet required.';
+            app.iconURL = 'https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png';
+            source.iconURL = app.iconURL;
+
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path,
+              message: `Update LiveContainer source for ${version}`,
+              sha: file.sha,
+              content: Buffer.from(JSON.stringify(source, null, 2) + '\\n').toString('base64')
+            });
