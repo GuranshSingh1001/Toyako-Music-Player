@@ -60,5 +60,5 @@ jobs:
               path,
               message: `Update LiveContainer source for ${version}`,
               sha: file.sha,
-              content: Buffer.from(JSON.stringify(source, null, 2) + '\\n').toString('base64')
+              content: Buffer.from(JSON.stringify(source, null, 2) + '\n').toString('base64')
             });
