@@ -1,7 +1,6 @@
 {
   "name": "Toyako",
   "identifier": "com.local.Toyako.source",
-  "sourceURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/livecontainer-source.json",
   "website": "https://github.com/GuranshSingh1001/Toyako-Music-Player",
   "subtitle": "Your music. Your device. No internet required.",
   "description": "Toyako is an offline-first iOS music player.",
@@ -15,14 +14,20 @@
       "versions": [
         {
           "version": "2.1.0",
-          "date": "2026-11-11",
+          "date": "2026-11-11T00:00:00Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.1.0/Toyako.ipa",
           "size": 1928642,
-          "localizedDescription": "Toyako 2.1.0 — improved Artists library, artist details, and dynamic artwork and layouts."
+          "localizedDescription": "Improved Artists library, artist details, and dynamic artwork and layouts."
         }
       ],
-      "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+      "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "version": "2.1.0",
+      "versionDate": "2026-11-11T00:00:00Z",
+      "versionDescription": "Improved Artists library, artist details, and dynamic artwork and layouts.",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.1.0/Toyako.ipa",
+      "size": 1928642
     }
   ],
-  "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+  "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "tintColor": "#7C5CFC"
 }
