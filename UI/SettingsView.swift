@@ -5,6 +5,10 @@ struct SettingsView: View {
     @EnvironmentObject private var audioManager: AudioEngineManager
     @EnvironmentObject private var remoteServer: RemoteServer
 
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+    }
+
     @AppStorage(ToyakoPreferences.showRomanizationKey) private var showRomanization = true
     @AppStorage(ToyakoPreferences.karaokeGlowKey) private var karaokeGlow = true
     @AppStorage(ToyakoPreferences.translationKey) private var showTranslation = false
@@ -183,7 +187,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("App", value: "Toyako")
-                    LabeledContent("Version", value: "2.1.0")
+                    LabeledContent("Version", value: appVersion)
                 }
             }
             .navigationTitle("Settings")
