@@ -239,6 +239,16 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var audioManager: AudioEngineManager
     @State private var searchText = ""
+    @State private var sortOption: PlaylistTrackSort = .title
+
+    private enum PlaylistTrackSort: String, CaseIterable, Identifiable {
+        case title = "Title"
+        case artist = "Artist"
+        case album = "Album"
+        case duration = "Duration"
+
+        var id: String { rawValue }
+    }
 
     private var currentPlaylist: Playlist {
         library.playlists.first(where: { $0.id == playlist.id }) ?? playlist
@@ -259,12 +269,34 @@ struct PlaylistDetailView: View {
 
     private var filteredTracks: [LocalTrack] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return currentTracks }
+        let matchingTracks = currentTracks.filter { track in
+            guard !query.isEmpty else { return true }
+            return track.title.localizedCaseInsensitiveContains(query) ||
+                track.artist.localizedCaseInsensitiveContains(query) ||
+                track.album.localizedCaseInsensitiveContains(query)
+        }
 
-        return currentTracks.filter { track in
-            track.title.localizedCaseInsensitiveContains(query) ||
-            track.artist.localizedCaseInsensitiveContains(query) ||
-            track.album.localizedCaseInsensitiveContains(query)
+        switch sortOption {
+        case .title:
+            return matchingTracks.sorted {
+                $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        case .artist:
+            return matchingTracks.sorted {
+                let comparison = $0.artist.localizedStandardCompare($1.artist)
+                return comparison == .orderedSame
+                    ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+                    : comparison == .orderedAscending
+            }
+        case .album:
+            return matchingTracks.sorted {
+                let comparison = $0.album.localizedStandardCompare($1.album)
+                return comparison == .orderedSame
+                    ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+                    : comparison == .orderedAscending
+            }
+        case .duration:
+            return matchingTracks.sorted { $0.duration < $1.duration }
         }
     }
 
@@ -296,6 +328,19 @@ struct PlaylistDetailView: View {
         }
         .navigationTitle(currentPlaylist.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort By", selection: $sortOption) {
+                        ForEach(PlaylistTrackSort.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                }
+            }
+        }
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(displayMode: .automatic),
