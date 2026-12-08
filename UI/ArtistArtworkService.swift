@@ -28,6 +28,7 @@ actor ArtistArtworkService {
     private var memoryCache: [String: Data] = [:]
     private var inFlight: [String: Task<Data?, Never>] = [:]
     private static let manualMappingsKey = "Toyako.ArtistArtwork.ManualMappings"
+    static let cacheGenerationKey = "Toyako.ArtistArtwork.CacheGeneration"
 
     func searchDeezerArtists(query: String) async -> [ArtistArtworkSearchResult] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,6 +95,10 @@ actor ArtistArtworkService {
     func clearCache() -> Int {
         let count = (try? fileManager.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil).count) ?? 0
         memoryCache.removeAll()
+        for task in inFlight.values { task.cancel() }
+        inFlight.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.manualMappingsKey)
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: Self.cacheGenerationKey) + 1, forKey: Self.cacheGenerationKey)
         try? fileManager.removeItem(at: cacheDirectory)
         return count
     }
@@ -117,22 +122,18 @@ actor ArtistArtworkService {
             return FetchResult(data: cached)
         }
 
-        // A manually selected Deezer match takes priority over automatic matching.
-        // Manual selections remain available even when automatic downloads are off.
+        // Existing cached artwork (including manually selected artwork) was
+        // returned above. Any network request must respect the opt-in setting.
+        guard allowNetwork else { return FetchResult(data: nil) }
+        let generationAtStart = UserDefaults.standard.integer(forKey: Self.cacheGenerationKey)
         let mappings = UserDefaults.standard.dictionary(forKey: Self.manualMappingsKey) as? [String: String] ?? [:]
-        if let selectedDeezerName = mappings[key] {
-            if let result = await fetchFromDeezerDetailed(artistName: selectedDeezerName),
-               let data = result.data {
-                memoryCache[key] = data
-                writeDiskCache(data, for: key)
-                return FetchResult(data: data)
-            }
-        }
-
-        // Automatic network downloads are opt-in. Existing cached artwork is
-        // still returned above even when this is disabled.
-        guard allowNetwork else {
-            return FetchResult(data: nil)
+        if let selectedDeezerName = mappings[key],
+           let result = await fetchFromDeezerDetailed(artistName: selectedDeezerName),
+           let data = result.data,
+           generationAtStart == UserDefaults.standard.integer(forKey: Self.cacheGenerationKey) {
+            memoryCache[key] = data
+            writeDiskCache(data, for: key)
+            return FetchResult(data: data)
         }
 
         if let existing = inFlight[key] {
@@ -141,7 +142,7 @@ actor ArtistArtworkService {
 
         let task = Task<Data?, Never> { [weak self] in
             guard let self else { return nil }
-            return await self.fetchNetwork(artistName: name, cacheKey: key)
+            return await self.fetchNetwork(artistName: name, cacheKey: key, generation: generationAtStart)
         }
         inFlight[key] = task
         let data = await task.value
@@ -157,8 +158,9 @@ actor ArtistArtworkService {
         let message: String
     }
 
-    private func fetchNetwork(artistName: String, cacheKey: String) async -> Data? {
+    private func fetchNetwork(artistName: String, cacheKey: String, generation: Int) async -> Data? {
         let result = await fetchNetworkDetailed(artistName: artistName)
+        guard generation == UserDefaults.standard.integer(forKey: Self.cacheGenerationKey), !Task.isCancelled else { return nil }
         if let data = result.data {
             memoryCache[cacheKey] = data
             writeDiskCache(data, for: cacheKey)
