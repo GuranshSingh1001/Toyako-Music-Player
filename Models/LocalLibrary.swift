@@ -173,7 +173,7 @@ class LocalLibrary:
 
         var files: [(url: URL, fingerprint: FileFingerprint)] = []
 
-        if let enumerator = fileManager.enumerator(
+        guard let enumerator = fileManager.enumerator(
             at: docs,
             includingPropertiesForKeys: [
                 .isRegularFileKey,
@@ -184,8 +184,14 @@ class LocalLibrary:
                 .skipsHiddenFiles,
                 .skipsPackageDescendants
             ]
-        ) {
-            while let url = enumerator.nextObject() as? URL {
+        ) else {
+            // An unavailable Documents directory is not an empty library.
+            // Keep the last known-good snapshot rather than replacing it with
+            // zero tracks and cascading that false empty state into playback.
+            return (cachedTracks, cachedFingerprints)
+        }
+
+        while let url = enumerator.nextObject() as? URL {
                 guard audioExtensions.contains(
                     url.pathExtension.lowercased()
                 ) else {
@@ -214,7 +220,6 @@ class LocalLibrary:
                         )
                     )
                 )
-            }
         }
 
         let currentFingerprints = Dictionary(
