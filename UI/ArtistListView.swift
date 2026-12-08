@@ -671,7 +671,7 @@ private struct ArtistArtworkPickerSheet: View {
                                     Text(result.name)
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                    Text(result.matchedTrackCount > 0 ? "Matches \(result.matchedTrackCount) song\(result.matchedTrackCount == 1 ? \"\" : \"s\") in your library" : "Deezer artist")
+                                    Text(result.matchedTrackCount > 0 ? "Matches \(result.matchedTrackCount) local songs" : "Deezer artist")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
