@@ -1142,16 +1142,16 @@ class LocalLibrary:
             return
         }
 
+        // Compare normalized paths: equivalent file URLs may have
+        // different representations, and raw URL equality can append a song twice.
+        var existingPaths = Set(
+            playlists[index].trackURLs.map { $0.standardizedFileURL.path }
+        )
+
         for url in trackURLs {
-
-            if !playlists[index]
-                .trackURLs
-                .contains(url) {
-
-                playlists[index]
-                    .trackURLs
-                    .append(url)
-            }
+            let normalizedURL = url.standardizedFileURL
+            guard existingPaths.insert(normalizedURL.path).inserted else { continue }
+            playlists[index].trackURLs.append(normalizedURL)
         }
 
         savePlaylists()
