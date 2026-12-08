@@ -13,7 +13,9 @@ Built with SwiftUI and AVFoundation, Toyako is designed around a simple idea: yo
 
 [Add Toyako to LiveContainer](https://guranshsingh1001.github.io/Toyako-Music-Player/livecontainer.html)
 
-[Manual source URL](https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/livecontainer-source.json)
+```
+https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/livecontainer-source.json
+```
 
 ## Features
 - Fully offline music playback
