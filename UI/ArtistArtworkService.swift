@@ -503,7 +503,7 @@ final class ArtistArtworkViewModel: ObservableObject {
         // represented by the shared preference, so a disabled toggle still
         // allows already-downloaded artwork to be displayed.
         let data = await ArtistArtworkService.shared.imageData(for: artistName, allowNetwork: allowNetwork)
-        guard loadedArtist == artistName else { return }
+        guard loadedArtist == artistName, loadedCacheGeneration == cacheGeneration else { return }
         image = data.flatMap(UIImage.init(data:))
         isLoading = false
     }
