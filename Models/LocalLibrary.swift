@@ -117,8 +117,6 @@ class LocalLibrary:
         let cachedTracks = tracks
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
-        let checksums = cachedChecksums
-
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
         }
