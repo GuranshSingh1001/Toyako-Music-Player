@@ -304,6 +304,13 @@ struct PlaylistHeaderView: View {
 
     private func playAll() {
         guard !tracks.isEmpty else { return }
+
+        // Play always follows the visible playlist order. A previously enabled
+        // shuffle mode must not silently randomize an explicit Play action.
+        if audioManager.isShuffle {
+            audioManager.toggleShuffle()
+        }
+
         audioManager.startQueue(tracks: tracks, startIndex: 0)
     }
 
