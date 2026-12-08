@@ -10,6 +10,7 @@ struct ArtistArtworkSearchResult: Identifiable, Sendable {
     let id: String
     let name: String
     let imageURL: String
+    let matchedTrackCount: Int
 }
 
 enum ArtistArtworkSource: String {
@@ -30,7 +31,7 @@ actor ArtistArtworkService {
     private static let manualMappingsKey = "Toyako.ArtistArtwork.ManualMappings"
     static let cacheGenerationKey = "Toyako.ArtistArtwork.CacheGeneration"
 
-    func searchDeezerArtists(query: String) async -> [ArtistArtworkSearchResult] {
+    func searchDeezerArtists(query: String, localTrackTitles: [String] = []) async -> [ArtistArtworkSearchResult] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty,
               var components = URLComponents(string: "https://api.deezer.com/search/artist") else {
@@ -47,18 +48,64 @@ actor ArtistArtworkService {
             guard let http = response as? HTTPURLResponse,
                   200..<300 ~= http.statusCode else { return [] }
             let decoded = try JSONDecoder().decode(DeezerSearchResponse.self, from: data)
-            return decoded.data.compactMap { artist in
+            let artists = decoded.data.compactMap { artist -> ArtistArtworkSearchResult? in
                 guard let image = artist.picture_xl ?? artist.picture_big ?? artist.picture_medium,
                       URL(string: image) != nil else { return nil }
                 return ArtistArtworkSearchResult(
-                    id: String(artist.id),
-                    name: artist.name,
-                    imageURL: image
+                    id: String(artist.id), name: artist.name, imageURL: image, matchedTrackCount: 0
                 )
             }
+            return await rankArtists(artists, using: localTrackTitles)
         } catch {
             return []
         }
+    }
+
+    private func rankArtists(_ artists: [ArtistArtworkSearchResult], using localTrackTitles: [String]) async -> [ArtistArtworkSearchResult] {
+        guard artists.count > 1 else { return artists }
+        let titles = Array(Set(localTrackTitles.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty })).prefix(4)
+        guard !titles.isEmpty else { return artists }
+
+        var matchedCounts: [String: Int] = [:]
+        for title in titles {
+            guard var components = URLComponents(string: "https://api.deezer.com/search/track") else { continue }
+            components.queryItems = [
+                URLQueryItem(name: "q", value: title),
+                URLQueryItem(name: "limit", value: "50")
+            ]
+            guard let url = components.url else { continue }
+            do {
+                let (data, response) = try await session.data(from: url)
+                guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else { continue }
+                let decoded = try JSONDecoder().decode(DeezerTrackSearchResponse.self, from: data)
+                let normalizedTitle = normalizeForMatching(title)
+                let matchingTracks = decoded.data.filter {
+                    let returnedTitle = normalizeForMatching($0.title)
+                    return returnedTitle == normalizedTitle ||
+                        (normalizedTitle.count >= 5 && (returnedTitle.contains(normalizedTitle) || normalizedTitle.contains(returnedTitle)))
+                }
+                for track in matchingTracks {
+                    let artistID = String(track.artist.id)
+                    matchedCounts[artistID, default: 0] += 1
+                }
+            } catch {
+                continue
+            }
+        }
+
+        let ranked = artists.map { result in
+            ArtistArtworkSearchResult(
+                id: result.id, name: result.name, imageURL: result.imageURL,
+                matchedTrackCount: matchedCounts[result.id, default: 0]
+            )
+        }
+        return ranked.enumerated().sorted {
+            if $0.element.matchedTrackCount != $1.element.matchedTrackCount {
+                return $0.element.matchedTrackCount > $1.element.matchedTrackCount
+            }
+            return $0.offset < $1.offset
+        }.map(\.element)
     }
 
     func setManualArtistArtwork(
@@ -468,6 +515,16 @@ actor ArtistArtworkService {
 
     private struct DeezerSearchResponse: Decodable {
         let data: [DeezerArtist]
+    }
+    private struct DeezerTrackSearchResponse: Decodable {
+        let data: [DeezerTrack]
+    }
+    private struct DeezerTrack: Decodable {
+        let title: String
+        let artist: DeezerTrackArtist
+    }
+    private struct DeezerTrackArtist: Decodable {
+        let id: Int
     }
     private struct DeezerArtist: Decodable {
         let id: Int
