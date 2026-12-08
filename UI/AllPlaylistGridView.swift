@@ -20,7 +20,7 @@ struct AllPlaylistsGridView: View {
             ?? playlists
                 .first
                 .flatMap { playlist in
-                    library.tracks.first(where: { playlist.trackURLs.contains($0.url) })
+                    library.tracks.first(where: { track in playlist.trackURLs.contains { $0.standardizedFileURL.path == track.url.standardizedFileURL.path } })
                 }
                 .flatMap { library.artworkURL(for: $0) }
     }
@@ -38,8 +38,9 @@ struct AllPlaylistsGridView: View {
                     rowSpacing: 24,
                     columnSpacing: 18
                 ) { playlist in
+                    let playlistPaths = Set(playlist.trackURLs.map { $0.standardizedFileURL.path })
                     let playlistTracks = library.tracks.filter {
-                        playlist.trackURLs.contains($0.url)
+                        playlistPaths.contains($0.url.standardizedFileURL.path)
                     }
 
                     NavigationLink {
