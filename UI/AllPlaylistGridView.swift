@@ -280,7 +280,7 @@ struct PlaylistDetailView: View {
 
             SongListView(
                 tracks: filteredTracks,
-                allTracks: tracks,
+                allTracks: currentTracks,
                 library: library,
                 playlistID: playlist.id,
                 headerView: AnyView(
