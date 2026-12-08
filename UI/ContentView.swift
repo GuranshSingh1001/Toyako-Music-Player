@@ -642,6 +642,7 @@ private struct HomeAudioContainer: View {
     let library: LocalLibrary
     let onImport: () -> Void
     let onNewPlaylist: () -> Void
+    let onAddSongs: (Playlist) -> Void
 
     @EnvironmentObject private var audioManager: AudioEngineManager
 
@@ -655,6 +656,7 @@ private struct HomeAudioContainer: View {
             library: library,
             onImport: onImport,
             onNewPlaylist: onNewPlaylist,
+            onAddSongs: onAddSongs,
             currentTrack: audioManager.currentTrack,
             isPlaying: audioManager.isPlaying,
             onPlayTrack: { index in
