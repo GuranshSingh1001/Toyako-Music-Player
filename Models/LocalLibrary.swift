@@ -88,6 +88,7 @@ class LocalLibrary:
 
     deinit {
         scanTask?.cancel()
+        checksumTask?.cancel()
     }
 
     nonisolated
