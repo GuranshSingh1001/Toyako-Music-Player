@@ -262,7 +262,7 @@ struct PlaylistDetailView: View {
             uniquingKeysWith: { first, _ in first }
         )
         var seen = Set<String>()
-        let orderedTracks = currentPlaylist.trackURLs.compactMap { url in
+        let orderedTracks: [LocalTrack] = currentPlaylist.trackURLs.compactMap { url -> LocalTrack? in
             let path = url.standardizedFileURL.path
             guard seen.insert(path).inserted else { return nil }
             return tracksByPath[path]
