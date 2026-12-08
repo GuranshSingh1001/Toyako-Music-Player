@@ -278,12 +278,16 @@ class LocalLibrary:
             return !currentPaths.contains(oldPath) && cachedChecksums[oldPath] != nil
         }
         let candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
-            cachedFingerprints[track.url.standardizedFileURL.path]?.size ?? 0
+            let record = cachedChecksums[track.url.standardizedFileURL.path] ?? ""
+            return UInt64(record.split(separator: ":", maxSplits: 1).first ?? "0") ?? 0
         })
         for file in files where cachedTrackByCurrentPath[file.url.standardizedFileURL.path] == nil {
             guard let candidates = candidatesBySize[file.fingerprint.size], !candidates.isEmpty,
                   let digest = await Self.sha256(of: file.url),
-                  let match = candidates.first(where: { cachedChecksums[$0.url.standardizedFileURL.path] == digest }) else {
+                  let match = candidates.first(where: {
+                    let record = cachedChecksums[$0.url.standardizedFileURL.path] ?? ""
+                    return record.split(separator: ":", maxSplits: 1).last.map(String.init) == digest
+                }) else {
                 continue
             }
             cachedTrackByCurrentPath[file.url.standardizedFileURL.path] = match
@@ -505,7 +509,7 @@ class LocalLibrary:
                 let path = track.url.standardizedFileURL.path
                 guard fingerprints[path] != nil,
                       let digest = await Self.sha256(of: track.url) else { continue }
-                additions[path] = digest
+                additions[path] = "\(fingerprints[path]?.size ?? 0):\(digest)"
             }
             guard !Task.isCancelled, !additions.isEmpty else { return }
             ToyakoUnifiedCache.update { cache in
@@ -1439,8 +1443,6 @@ class LocalLibrary:
 
                 cache.fingerprints =
                     fingerprints
-
-                cache.checksums = checksums
 
                 cache.metadataParserVersion =
                     parserVersion
