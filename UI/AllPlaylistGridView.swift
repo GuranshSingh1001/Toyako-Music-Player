@@ -329,7 +329,7 @@ struct PlaylistDetailView: View {
                 headerView: AnyView(
                     PlaylistHeaderView(
                         playlist: currentPlaylist,
-                        tracks: currentTracks,
+                        tracks: filteredTracks,
                         library: library,
                         onAddSongs: onAddSongs
                     )
