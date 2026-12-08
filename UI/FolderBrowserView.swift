@@ -38,31 +38,45 @@ struct FolderBrowserView: View {
                 if !localTracks.isEmpty {
                     Section(header: Text("Tracks")) {
                         Button("Select All in Folder") {
-                            for track in localTracks { selectedURLs.insert(track.url) }
+                            for track in localTracks { selectedURLs.insert(track.url.standardizedFileURL) }
                         }
                         .foregroundStyle(ToyakoDesign.Color.accent)
                         
                         ForEach(localTracks) { track in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(track.title).lineLimit(1)
-                                    Text(track.artist).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if selectedURLs.contains(track.url) {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(ToyakoDesign.Color.accent)
+                            let trackURL = track.url.standardizedFileURL
+                            Button {
+                                if selectedURLs.contains(trackURL) {
+                                    selectedURLs.remove(trackURL)
                                 } else {
-                                    Image(systemName: "circle").foregroundStyle(.secondary)
+                                    selectedURLs.insert(trackURL)
                                 }
-                            }
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if selectedURLs.contains(track.url) {
-                                    selectedURLs.remove(track.url)
-                                } else {
-                                    selectedURLs.insert(track.url)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    LazyArtwork(url: library.artworkURL(for: track), size: 46, cornerRadius: 7)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(track.title)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(track.artist)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if !track.album.isEmpty && track.album != "Unknown Album" {
+                                            Text(track.album)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    Image(systemName: selectedURLs.contains(trackURL) ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(selectedURLs.contains(trackURL) ? ToyakoDesign.Color.accent : .secondary)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -96,7 +110,8 @@ struct FolderBrowserView: View {
         var folderCounts: [URL: Int] = [:]
         for track in tracks {
             let trackDir = track.url.deletingLastPathComponent().standardizedFileURL.path
-            if trackDir.hasPrefix(path) && trackDir != path {
+            let descendantPrefix = path.hasSuffix("/") ? path : path + "/"
+            if trackDir.hasPrefix(descendantPrefix) {
                 let relativePath = trackDir.replacingOccurrences(of: path + "/", with: "")
                 let firstComponent = relativePath.components(separatedBy: "/").first ?? ""
                 if !firstComponent.isEmpty {
