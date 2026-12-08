@@ -333,8 +333,11 @@ struct HomeView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
                 ForEach(items) { playlist in
-                    let playlistTracks = playlist.trackURLs.compactMap { playlistURL in
-                        tracksByURL[playlistURL.standardizedFileURL]
+                    var seenPaths = Set<String>()
+                    let playlistTracks = playlist.trackURLs.compactMap { playlistURL -> LocalTrack? in
+                        let path = playlistURL.standardizedFileURL.path
+                        guard seenPaths.insert(path).inserted else { return nil }
+                        return tracksByURL[playlistURL.standardizedFileURL]
                     }
 
                     NavigationLink {
