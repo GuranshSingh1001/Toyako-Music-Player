@@ -147,6 +147,7 @@ private struct ArtistSquareArtworkView: View {
     let artistName: String
     let size: CGFloat
     @AppStorage(ToyakoPreferences.automaticArtistArtworkKey) private var automaticDownloads = false
+    @AppStorage(ArtistArtworkService.cacheGenerationKey) private var cacheGeneration = 0
     @State private var image: UIImage?
 
     var body: some View {
@@ -165,7 +166,8 @@ private struct ArtistSquareArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipped()
-        .task(id: "\(artistName)|\(automaticDownloads)") {
+        .task(id: "\(artistName)|\(automaticDownloads)|\(cacheGeneration)") {
+            image = nil
             let data = await ArtistArtworkService.shared.imageData(
                 for: artistName,
                 allowNetwork: automaticDownloads
@@ -250,6 +252,7 @@ struct ArtistDetailView: View {
     @State private var artwork: UIImage?
     @State private var showAllTracks = false
     @AppStorage(ToyakoPreferences.automaticArtistArtworkKey) private var automaticArtistArtwork = false
+    @AppStorage(ArtistArtworkService.cacheGenerationKey) private var cacheGeneration = 0
     @AppStorage(ToyakoPreferences.libraryArtworkSizeKey) private var libraryArtworkSize = 180.0
 
     init(
@@ -314,7 +317,8 @@ struct ArtistDetailView: View {
                 }
             }
         }
-        .task(id: "\(artist.name)|\(automaticArtistArtwork)") {
+        .task(id: "\(artist.name)|\(automaticArtistArtwork)|\(cacheGeneration)") {
+            artwork = nil
             let data = await ArtistArtworkService.shared.imageData(
                 for: artist.name,
                 allowNetwork: automaticArtistArtwork
