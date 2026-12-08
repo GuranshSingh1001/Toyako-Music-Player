@@ -40,7 +40,7 @@ struct PlaylistAddSongsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done (\(selectedURLs.count))") {
-                        library.addTracksToPlaylist(playlistID: playlist.id, trackURLs: Array(selectedURLs.map(\.standardizedFileURL)))
+                        library.setPlaylistTracks(playlistID: playlist.id, trackURLs: Array(selectedURLs.map(\.standardizedFileURL)))
                         dismiss()
                     }
                     .fontWeight(.bold)
