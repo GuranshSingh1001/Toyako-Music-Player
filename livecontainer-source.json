@@ -13,6 +13,13 @@
       "localizedDescription": "Your music. Your device. No internet required. Toyako is an iOS music player designed for your local music library.",
       "versions": [
         {
+          "version": "2.2.0",
+          "date": "2026-12-08T11:13:43Z",
+          "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.0/Toyako.ipa",
+          "size": 1961392,
+          "localizedDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.1.0...v2.2.0\r\n\r\n- Fixed playlist editing so deselecting a song removes it from the playlist when saving.\r\n- Improved playlist song selection with artwork, clearer selection indicators, and folder browsing.\r\n- Fixed duplicate songs and incorrect playlist counts.\r\n- Improved playlist persistence and cache recovery to reduce missing songs and playback history.\r\n- Fixed Home playlist navigation so Add Songs opens the correct editor.\r\n- Clearing downloaded artist artwork now also disables automatic artwork downloads.\r\n- Added playlist sorting by Title, Artist, Album, and Duration, with Title as the default.\r\n- Added Source for LiveContainer. (Suggestion of u/Whole_Wafer7251)\r\n"
+        },
+        {
           "version": "2.1.0",
           "date": "2026-11-11T00:00:00Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.1.0/Toyako.ipa",
@@ -21,11 +28,11 @@
         }
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-      "version": "2.1.0",
-      "versionDate": "2026-11-11T00:00:00Z",
-      "versionDescription": "Improved Artists library, artist details, and dynamic artwork and layouts.",
-      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.1.0/Toyako.ipa",
-      "size": 1928642
+      "version": "2.2.0",
+      "versionDate": "2026-12-08T11:13:43Z",
+      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.1.0...v2.2.0\r\n\r\n- Fixed playlist editing so deselecting a song removes it from the playlist when saving.\r\n- Improved playlist song selection with artwork, clearer selection indicators, and folder browsing.\r\n- Fixed duplicate songs and incorrect playlist counts.\r\n- Improved playlist persistence and cache recovery to reduce missing songs and playback history.\r\n- Fixed Home playlist navigation so Add Songs opens the correct editor.\r\n- Clearing downloaded artist artwork now also disables automatic artwork downloads.\r\n- Added playlist sorting by Title, Artist, Album, and Duration, with Title as the default.\r\n- Added Source for LiveContainer. (Suggestion of u/Whole_Wafer7251)\r\n",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.0/Toyako.ipa",
+      "size": 1961392
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
