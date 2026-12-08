@@ -374,7 +374,9 @@ class AudioEngineManager: ObservableObject {
                 refreshedOriginal
         }
 
-        let refreshedHistory = recentlyPlayed.compactMap(resolve)
+        // A temporary/incomplete filesystem scan must not erase play history.
+        // Keep unresolved entries in the cache; resolve them again on the next scan.
+        let refreshedHistory = recentlyPlayed.map { resolve($0) ?? $0 }
         if refreshedHistory != recentlyPlayed {
             recentlyPlayed = refreshedHistory
             saveRecentlyPlayedCache()
