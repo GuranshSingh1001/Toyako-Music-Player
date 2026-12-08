@@ -490,10 +490,13 @@ final class ArtistArtworkViewModel: ObservableObject {
     @Published private(set) var image: UIImage?
     @Published private(set) var isLoading = false
     private var loadedArtist: String?
+    private var loadedCacheGeneration: Int?
 
-    func load(artistName: String, allowNetwork: Bool) async {
-        guard loadedArtist != artistName || image == nil else { return }
+    func load(artistName: String, allowNetwork: Bool, cacheGeneration: Int) async {
+        guard loadedArtist != artistName || loadedCacheGeneration != cacheGeneration || image == nil else { return }
         loadedArtist = artistName
+        loadedCacheGeneration = cacheGeneration
+        image = nil
         isLoading = true
 
         // The service always checks its own cache first. `allowNetwork` is
@@ -510,6 +513,7 @@ struct ArtistArtworkView: View {
     let artistName: String
     let size: CGFloat
     @AppStorage(ToyakoPreferences.automaticArtistArtworkKey) private var automaticDownloads = false
+    @AppStorage(ArtistArtworkService.cacheGenerationKey) private var cacheGeneration = 0
     @StateObject private var model = ArtistArtworkViewModel()
 
     var body: some View {
@@ -536,8 +540,8 @@ struct ArtistArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .task(id: "\(artistName)|\(automaticDownloads)") {
-            await model.load(artistName: artistName, allowNetwork: automaticDownloads)
+        .task(id: "\(artistName)|\(automaticDownloads)|\(cacheGeneration)") {
+            await model.load(artistName: artistName, allowNetwork: automaticDownloads, cacheGeneration: cacheGeneration)
         }
     }
 }
