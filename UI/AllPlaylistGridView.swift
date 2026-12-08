@@ -233,17 +233,34 @@ struct PlaylistArtwork: View {
 struct PlaylistDetailView: View {
     let playlist: Playlist
     let tracks: [LocalTrack]
-    let library: LocalLibrary
+    @ObservedObject var library: LocalLibrary
     let onAddSongs: () -> Void
 
     @EnvironmentObject private var audioManager: AudioEngineManager
     @State private var searchText = ""
 
+    private var currentPlaylist: Playlist {
+        library.playlists.first(where: { $0.id == playlist.id }) ?? playlist
+    }
+
+    private var currentTracks: [LocalTrack] {
+        let tracksByPath = Dictionary(
+            library.tracks.map { ($0.url.standardizedFileURL.path, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seen = Set<String>()
+        return currentPlaylist.trackURLs.compactMap { url in
+            let path = url.standardizedFileURL.path
+            guard seen.insert(path).inserted else { return nil }
+            return tracksByPath[path]
+        }
+    }
+
     private var filteredTracks: [LocalTrack] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return tracks }
+        guard !query.isEmpty else { return currentTracks }
 
-        return tracks.filter { track in
+        return currentTracks.filter { track in
             track.title.localizedCaseInsensitiveContains(query) ||
             track.artist.localizedCaseInsensitiveContains(query) ||
             track.album.localizedCaseInsensitiveContains(query)
@@ -254,7 +271,7 @@ struct PlaylistDetailView: View {
     // bleed does not visually change when navigating into a playlist.
     private var bleedArtworkURL: URL? {
         audioManager.currentTrack.flatMap { library.artworkURL(for: $0) }
-            ?? tracks.first.flatMap { library.artworkURL(for: $0) }
+            ?? currentTracks.first.flatMap { library.artworkURL(for: $0) }
     }
 
     var body: some View {
@@ -268,15 +285,15 @@ struct PlaylistDetailView: View {
                 playlistID: playlist.id,
                 headerView: AnyView(
                     PlaylistHeaderView(
-                        playlist: playlist,
-                        tracks: tracks,
+                        playlist: currentPlaylist,
+                        tracks: currentTracks,
                         library: library,
                         onAddSongs: onAddSongs
                     )
                 )
             )
         }
-        .navigationTitle(playlist.name)
+        .navigationTitle(currentPlaylist.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $searchText,
