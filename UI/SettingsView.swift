@@ -142,7 +142,7 @@ struct SettingsView: View {
                     Toggle("Automatically Download Artist Artwork", isOn: $automaticArtistArtwork)
                         .tint(.green)
 
-                    Text("When enabled, Toyako uses internet metadata services to find artist artwork and caches the images on your device. It is off by default.")
+                    Text("When enabled, Toyako automatically finds and downloads artist artwork. Removing downloaded artist artwork also turns this setting off.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -150,7 +150,7 @@ struct SettingsView: View {
                         showClearArtistArtworkConfirmation = true
                     }
 
-                    Text("Artwork is stored in Toyako's app sandbox under Library/Caches/ArtistArtwork. It does not appear in the Files app because it is app cache data.")
+                    Text("Downloaded artist artwork is saved in Toyako's cache on this device.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -189,11 +189,14 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toggleStyle(.automatic)
-            .confirmationDialog("Remove all downloaded artist artwork?", isPresented: $showClearArtistArtworkConfirmation, titleVisibility: .visible) {
+            .confirmationDialog("Remove all downloaded artist artwork and turn off automatic downloads?", isPresented: $showClearArtistArtworkConfirmation, titleVisibility: .visible) {
                 Button("Remove Artwork", role: .destructive) {
                     Task {
+                        automaticArtistArtwork = false
                         let count = await ArtistArtworkService.shared.clearCache()
-                        artistArtworkStatus = count == 0 ? "No cached artist artwork was found." : "Removed \(count) cached artist artwork files."
+                        artistArtworkStatus = count == 0
+                            ? "Automatic downloads are off. No downloaded artist artwork was found."
+                            : "Removed \(count) downloaded artist artwork files. Automatic downloads are now off."
                     }
                 }
                 Button("Cancel", role: .cancel) {}
