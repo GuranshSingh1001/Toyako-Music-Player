@@ -1163,6 +1163,54 @@ class LocalLibrary:
         savePlaylists()
     }
 
+    /// Replaces a playlist's contents with the exact selection from the song picker.
+    /// Existing songs keep their order; newly selected songs follow library order.
+    func setPlaylistTracks(
+        playlistID: UUID,
+        trackURLs: [URL]
+    ) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else {
+            return
+        }
+
+        let selectedByPath = Dictionary(
+            trackURLs.map { ($0.standardizedFileURL.path, $0.standardizedFileURL) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let selectedPaths = Set(selectedByPath.keys)
+        var result: [URL] = []
+        var includedPaths = Set<String>()
+
+        for url in playlists[index].trackURLs {
+            let normalizedURL = url.standardizedFileURL
+            guard selectedPaths.contains(normalizedURL.path),
+                  includedPaths.insert(normalizedURL.path).inserted else {
+                continue
+            }
+            result.append(normalizedURL)
+        }
+
+        for track in tracks {
+            let normalizedURL = track.url.standardizedFileURL
+            guard selectedPaths.contains(normalizedURL.path),
+                  includedPaths.insert(normalizedURL.path).inserted else {
+                continue
+            }
+            result.append(normalizedURL)
+        }
+
+        for path in selectedByPath.keys.sorted() {
+            guard includedPaths.insert(path).inserted,
+                  let url = selectedByPath[path] else {
+                continue
+            }
+            result.append(url)
+        }
+
+        playlists[index].trackURLs = result
+        savePlaylists()
+    }
+
     func removeTrackFromPlaylist(
         playlistID:
             UUID,
