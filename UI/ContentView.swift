@@ -458,6 +458,9 @@ struct ContentView: View {
                 },
                 onNewPlaylist: {
                     showNewPlaylistAlert = true
+                },
+                onAddSongs: { playlist in
+                    playlistToEdit = playlist
                 }
             )
             .toolbar {
