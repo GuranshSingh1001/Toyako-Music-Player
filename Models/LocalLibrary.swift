@@ -146,6 +146,31 @@ class LocalLibrary:
                 if libraryChanged {
                     self.tracks = scan.tracks
                     self.cachedFingerprints = scan.fingerprints
+
+                    // Keep playlists pointed at a moved file when its checksum
+                    // matched a previously indexed track with the same identity.
+                    let newURLByID = Dictionary(
+                        scan.tracks.map { ($0.id, $0.url.standardizedFileURL) },
+                        uniquingKeysWith: { _, newest in newest }
+                    )
+                    var playlistsChanged = false
+                    for playlistIndex in self.playlists.indices {
+                        let remapped = self.playlists[playlistIndex].trackURLs.map { oldURL in
+                            guard let oldTrack = cachedTracks.first(where: {
+                                $0.url.standardizedFileURL == oldURL.standardizedFileURL
+                            }), let newURL = newURLByID[oldTrack.id] else { return oldURL }
+                            if newURL != oldURL.standardizedFileURL { playlistsChanged = true }
+                            return newURL
+                        }
+                        self.playlists[playlistIndex].trackURLs = remapped
+                    }
+                    if playlistsChanged { self.savePlaylists() }
+
+                    // A changed file at the same path must be re-hashed; checksums
+                    // for disappeared paths are retained for move detection.
+                    for path in scan.fingerprints.keys where fingerprints[path] != scan.fingerprints[path] {
+                        self.cachedChecksums.removeValue(forKey: path)
+                    }
                     self.cachedParserVersion = 3
                     self.rebuildGroups()
                     self.statusMessage = "Indexed \(scan.tracks.count) tracks"
