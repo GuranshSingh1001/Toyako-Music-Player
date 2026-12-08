@@ -27,6 +27,7 @@ struct ToyakoCacheEnvelope: Codable {
     var metadataParserVersion: Int = 0
     var tracks: [LocalTrack] = []
     var fingerprints: [String: ToyakoFileFingerprint] = [:]
+    var checksums: [String: String]? = [:]
     var playlists: [Playlist] = []
     var playbackState: ToyakoPlaybackState?
     var recentlyPlayed: [LocalTrack] = []
