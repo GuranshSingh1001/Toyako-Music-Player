@@ -87,9 +87,11 @@ enum ToyakoUnifiedCache {
         defer { lock.unlock() }
         guard let data = try? binaryEncoder.encode(state) else { return }
 
-        if let existingData = try? Data(contentsOf: playbackURL) {
+        if let existingData = try? Data(contentsOf: playbackURL),
+           (try? binaryDecoder.decode(ToyakoPlaybackState.self, from: existingData)) != nil {
             try? existingData.write(to: playbackBackupURL, options: .atomic)
         }
+        // Do not replace a known-good backup with a corrupt primary file.
         try? data.write(to: playbackURL, options: .atomic)
     }
 
@@ -128,19 +130,22 @@ enum ToyakoUnifiedCache {
         }
 
         var envelope: ToyakoCacheEnvelope
+        let recoveredFromBackup: Bool
         if let existingEnvelope {
             envelope = existingEnvelope
+            recoveredFromBackup = false
         } else if fileManager.fileExists(atPath: url.path),
                   let backup = loadBackupUnlocked() {
             envelope = backup
+            recoveredFromBackup = true
             restoreBackupUnlocked()
         } else if fileManager.fileExists(atPath: url.path) {
-            // The file exists but neither it nor its backup can be decoded.
-            // Do not write an empty envelope over it; that would turn a
-            // recoverable failure into permanent data loss.
+            // Neither snapshot is readable. Never replace the damaged cache
+            // with an empty envelope: keep the files for later recovery.
             return
         } else {
             envelope = ToyakoCacheEnvelope()
+            recoveredFromBackup = false
         }
 
         mutate(&envelope)
@@ -148,8 +153,10 @@ enum ToyakoUnifiedCache {
 
         guard let data = try? binaryEncoder.encode(envelope) else { return }
 
-        // Preserve the last known-good snapshot before replacing the live file.
-        if let existingData {
+        // Only rotate the primary into the backup when the primary decoded
+        // successfully. If we recovered from the backup, preserve that known-
+        // good copy until the replacement primary has been written.
+        if !recoveredFromBackup, let existingData {
             try? existingData.write(to: backupURL, options: .atomic)
         }
 
