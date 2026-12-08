@@ -9,6 +9,8 @@ Built with SwiftUI and AVFoundation, Toyako is designed around a simple idea: yo
 
 > Your music. Your device. No internet required.
 
+**LiveContainer Source:** [Add Toyako to LiveContainer](https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/livecontainer-source.json)
+
 ## Features
 - Fully offline music playback
 - Local music library stored and managed on-device
@@ -84,38 +86,3 @@ The design system centralizes:
 - Shared card/surface and section-header components
 
 Screens should use these shared values and components instead of introducing new ad-hoc visual constants. This keeps Home, Tracks, Albums, Artists, Playlists, Queue, Settings, and shared playback surfaces visually coherent while still allowing immersive Now Playing-specific presentation where appropriate.
-
-
-## LiveContainer Source
-
-Toyako is available through its LiveContainer-compatible source:
-
-```
-https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/livecontainer-source.json
-```
-
-### Automatic Version Updates
-
-The LiveContainer source is updated automatically whenever a new GitHub Release is published with a Toyako `.ipa` attached. A GitHub Actions workflow reads the release and updates `livecontainer-source.json` for you.
-
-**What gets updated**
-- **Version** — detected from the release tag (for example, `v2.2.0` becomes `2.2.0`)
-- **Release date** — taken from the published release
-- **Release notes** — taken from the release description
-- **Download link** — points to the attached `.ipa` asset
-- **File size** — detected from the uploaded asset
-- **Version history** — adds the new release while retaining up to 20 versions
-
-### Publishing a New Version
-
-1. Build and export the new Toyako `.ipa`.
-2. Open the repository's **Releases** page and create a new release.
-3. Use a version tag such as `v2.2.0`.
-4. Attach the exported `.ipa` file to the release.
-5. Publish the release.
-
-Once the release is published, the **Update LiveContainer Source** workflow runs and commits the refreshed source JSON to the repository. No manual edits to `livecontainer-source.json` are needed.
-
-> **Important:** The workflow requires a published GitHub Release with an `.ipa` asset attached. Draft releases and releases without an IPA do not trigger a successful source update.
-
-After the workflow finishes, refresh the source in LiveContainer to see the new version.
