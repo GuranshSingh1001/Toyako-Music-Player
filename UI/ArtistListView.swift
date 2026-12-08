@@ -82,7 +82,7 @@ struct ArtistListView: View {
             Color.clear.frame(height: audioManager.currentTrack != nil ? 82 : 0)
         }
         .sheet(item: $artistBeingEdited) { artist in
-            ArtistArtworkPickerSheet(artistName: artist.name) {
+            ArtistArtworkPickerSheet(artistName: artist.name, localTrackTitles: artist.tracks.map(\.title)) {
                 artworkRefreshID += 1
             }
         }
@@ -607,6 +607,7 @@ private struct ArtistAlbum: Identifiable {
 
 private struct ArtistArtworkPickerSheet: View {
     let artistName: String
+    let localTrackTitles: [String]
     let onSaved: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -616,8 +617,9 @@ private struct ArtistArtworkPickerSheet: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
 
-    init(artistName: String, onSaved: @escaping () -> Void) {
+    init(artistName: String, localTrackTitles: [String], onSaved: @escaping () -> Void) {
         self.artistName = artistName
+        self.localTrackTitles = localTrackTitles
         self.onSaved = onSaved
         _searchText = State(initialValue: artistName)
     }
@@ -669,7 +671,7 @@ private struct ArtistArtworkPickerSheet: View {
                                     Text(result.name)
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                    Text("Deezer artist")
+                                    Text(result.matchedTrackCount > 0 ? "Matches \(result.matchedTrackCount) song\(result.matchedTrackCount == 1 ? \"\" : \"s\") in your library" : "Deezer artist")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -710,7 +712,10 @@ private struct ArtistArtworkPickerSheet: View {
                 guard !Task.isCancelled else { return }
                 isSearching = true
                 errorMessage = nil
-                let matches = await ArtistArtworkService.shared.searchDeezerArtists(query: query)
+                let matches = await ArtistArtworkService.shared.searchDeezerArtists(
+                    query: query,
+                    localTrackTitles: localTrackTitles
+                )
                 guard !Task.isCancelled else { return }
                 results = matches
                 isSearching = false
