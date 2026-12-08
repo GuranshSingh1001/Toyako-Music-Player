@@ -9,6 +9,7 @@ struct HomeView: View {
     let library: LocalLibrary
     let onImport: () -> Void
     let onNewPlaylist: () -> Void
+    let onAddSongs: (Playlist) -> Void
     let currentTrack: LocalTrack?
     let isPlaying: Bool
     let onPlayTrack: (Int) -> Void
@@ -342,8 +343,7 @@ struct HomeView: View {
                             tracks: playlistTracks,
                             library: library,
                             onAddSongs: {
-                                // Home is a read-only entry point; playlist editing
-                                // remains owned by the main Playlists destination.
+                                onAddSongs(playlist)
                             }
                         )
                     } label: {
