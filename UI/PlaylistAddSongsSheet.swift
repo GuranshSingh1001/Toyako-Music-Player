@@ -40,7 +40,7 @@ struct PlaylistAddSongsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done (\(selectedURLs.count))") {
-                        library.addTracksToPlaylist(playlistID: playlist.id, trackURLs: Array(selectedURLs))
+                        library.addTracksToPlaylist(playlistID: playlist.id, trackURLs: Array(selectedURLs.map(\.standardizedFileURL)))
                         dismiss()
                     }
                     .fontWeight(.bold)
@@ -49,7 +49,7 @@ struct PlaylistAddSongsSheet: View {
         }
         .tint(ToyakoDesign.Color.accent)
         .onAppear {
-            selectedURLs = Set(playlist.trackURLs)
+            selectedURLs = Set(playlist.trackURLs.map(\.standardizedFileURL))
         }
     }
 }
