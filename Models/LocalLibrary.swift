@@ -35,6 +35,7 @@ class LocalLibrary:
     private var cachedParserVersion: Int = 0
     private var albumArtworkSources: [String: URL] = [:]
     private var scanTask: Task<Void, Never>?
+    private let playlistPersistenceQueue = DispatchQueue(label: "Toyako.PlaylistPersistence", qos: .utility)
 
     private var legacyPlaylistsCacheURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -1221,16 +1222,11 @@ class LocalLibrary:
         let value =
             playlists
 
-        Task.detached(
-            priority:
-                .utility
-        ) {
-
-            ToyakoUnifiedCache.update {
-                cache in
-
-                cache.playlists =
-                    value
+        // Keep playlist snapshots in submission order. Detached tasks could
+        // acquire the cache lock out of order and write an older selection last.
+        playlistPersistenceQueue.async {
+            ToyakoUnifiedCache.update { cache in
+                cache.playlists = value
             }
         }
     }
