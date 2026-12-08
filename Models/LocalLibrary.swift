@@ -32,6 +32,8 @@ class LocalLibrary:
         String = "Scanning..."
 
     private var cachedFingerprints: [String: FileFingerprint] = [:]
+    private var cachedChecksums: [String: String] = [:]
+    private var checksumTask: Task<Void, Never>?
     private var cachedParserVersion: Int = 0
     private var albumArtworkSources: [String: URL] = [:]
     private var scanTask: Task<Void, Never>?
@@ -114,6 +116,7 @@ class LocalLibrary:
         let cachedTracks = tracks
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
+        let checksums = cachedChecksums
 
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
@@ -127,6 +130,7 @@ class LocalLibrary:
             let scan = await Self.runIncrementalScan(
                 cachedTracks: cachedTracks,
                 cachedFingerprints: fingerprints,
+                cachedChecksums: checksums,
                 cachedParserVersion: parserVersion
             )
 
@@ -147,6 +151,7 @@ class LocalLibrary:
                     self.statusMessage = "Indexed \(scan.tracks.count) tracks"
                     self.saveUnifiedCache()
                 }
+                self.scheduleMissingChecksums()
             }
         }
     }
@@ -155,6 +160,7 @@ class LocalLibrary:
     private static func runIncrementalScan(
         cachedTracks: [LocalTrack],
         cachedFingerprints: [String: FileFingerprint],
+        cachedChecksums: [String: String],
         cachedParserVersion: Int
     ) async -> (tracks: [LocalTrack], fingerprints: [String: FileFingerprint]) {
         let fileManager = FileManager.default
@@ -240,6 +246,24 @@ class LocalLibrary:
             }
         )
 
+        var cachedTrackByCurrentPath = cachedByPath
+        let currentPaths = Set(currentFingerprints.keys)
+        let checksumCandidates = cachedTracks.filter { track in
+            let oldPath = track.url.standardizedFileURL.path
+            return !currentPaths.contains(oldPath) && cachedChecksums[oldPath] != nil
+        }
+        let candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
+            cachedFingerprints[track.url.standardizedFileURL.path]?.size ?? 0
+        })
+        for file in files where cachedTrackByCurrentPath[file.url.standardizedFileURL.path] == nil {
+            guard let candidates = candidatesBySize[file.fingerprint.size], !candidates.isEmpty,
+                  let digest = await Self.sha256(of: file.url),
+                  let match = candidates.first(where: { cachedChecksums[$0.url.standardizedFileURL.path] == digest }) else {
+                continue
+            }
+            cachedTrackByCurrentPath[file.url.standardizedFileURL.path] = match
+        }
+
         let cacheNeedsMetadataRepair = cachedTracks.contains { track in
             track.title.isEmpty
                 || track.artist == "Unknown Artist"
@@ -273,7 +297,7 @@ class LocalLibrary:
             let path =
                 file.url.standardizedFileURL.path
 
-            if let cached = cachedByPath[path],
+            if let cached = cachedTrackByCurrentPath[path],
                !needsParserMigration,
                cachedFingerprints[path] == file.fingerprint,
                !cached.title.isEmpty,
@@ -286,7 +310,7 @@ class LocalLibrary:
             } else {
 
                 result.append(
-                    cachedByPath[path]
+                    cachedTrackByCurrentPath[path]
                         ?? LocalTrack(
                             url: file.url,
                             title:
@@ -300,7 +324,7 @@ class LocalLibrary:
                     (
                         index,
                         file.url,
-                        cachedByPath[path]
+                        cachedTrackByCurrentPath[path]
                     )
                 )
             }
@@ -420,6 +444,55 @@ class LocalLibrary:
             result,
             currentFingerprints
         )
+    }
+
+    nonisolated
+    private static func sha256(of url: URL) async -> String? {
+        await Task.detached(priority: .background) {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            var hasher = SHA256()
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    let chunk = try handle.read(upToCount: 1024 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    hasher.update(data: chunk)
+                }
+                return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            } catch {
+                return nil
+            }
+        }.value
+    }
+
+    private func scheduleMissingChecksums() {
+        let snapshot = tracks
+        let known = cachedChecksums
+        let fingerprints = cachedFingerprints
+        let missing = snapshot.filter { known[$0.url.standardizedFileURL.path] == nil }
+        guard !missing.isEmpty else { return }
+        checksumTask?.cancel()
+        checksumTask = Task.detached(priority: .background) { [weak self] in
+            var additions: [String: String] = [:]
+            for track in missing {
+                if Task.isCancelled { return }
+                let path = track.url.standardizedFileURL.path
+                guard fingerprints[path] != nil,
+                      let digest = await Self.sha256(of: track.url) else { continue }
+                additions[path] = digest
+            }
+            guard !Task.isCancelled, !additions.isEmpty else { return }
+            ToyakoUnifiedCache.update { cache in
+                var values = cache.checksums ?? [:]
+                values.merge(additions) { _, new in new }
+                cache.checksums = values
+            }
+            await MainActor.run {
+                guard let self else { return }
+                self.cachedChecksums.merge(additions) { _, new in new }
+            }
+        }
     }
 
     nonisolated
@@ -1319,6 +1392,8 @@ class LocalLibrary:
         let fingerprints =
             cachedFingerprints
 
+        let checksums = cachedChecksums
+
         let parserVersion =
             cachedParserVersion
 
@@ -1340,6 +1415,8 @@ class LocalLibrary:
                 cache.fingerprints =
                     fingerprints
 
+                cache.checksums = checksums
+
                 cache.metadataParserVersion =
                     parserVersion
             }
@@ -1356,6 +1433,8 @@ class LocalLibrary:
 
             cachedFingerprints =
                 cache.fingerprints
+
+            cachedChecksums = cache.checksums ?? [:]
 
             playlists =
                 cache.playlists
