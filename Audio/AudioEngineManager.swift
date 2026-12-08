@@ -180,6 +180,8 @@ class AudioEngineManager: ObservableObject {
 
     private let recentlyPlayedKey = "Toyako.RecentlyPlayed.v1"
     private let recentlyPlayedLimit = 12
+    private let recentlyPlayedPersistenceQueue = DispatchQueue(label: "Toyako.RecentlyPlayedPersistence", qos: .utility)
+    private let playbackPersistenceQueue = DispatchQueue(label: "Toyako.PlaybackPersistence", qos: .utility)
 
     private func loadRecentlyPlayed() {
         let cache = ToyakoUnifiedCache.load()
@@ -202,7 +204,7 @@ class AudioEngineManager: ObservableObject {
 
     private func saveRecentlyPlayedCache() {
         let value = recentlyPlayed
-        Task.detached(priority: .utility) {
+        recentlyPlayedPersistenceQueue.async {
             ToyakoUnifiedCache.update { cache in
                 cache.recentlyPlayed = value
             }
@@ -251,7 +253,9 @@ class AudioEngineManager: ObservableObject {
             repeatMode: repeatMode
         )
 
-        Task.detached(priority: .utility) {
+        // Serialize snapshots so an older background write cannot finish
+        // after a newer playback position/queue and roll it back.
+        playbackPersistenceQueue.async {
             ToyakoUnifiedCache.savePlaybackState(state)
         }
     }
