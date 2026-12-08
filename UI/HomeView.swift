@@ -347,7 +347,8 @@ struct HomeView: View {
                             library: library,
                             onAddSongs: {
                                 onAddSongs(playlist)
-                            }
+                            },
+                            randomizeTrackOrder: true
                         )
                     } label: {
                         VStack(alignment: .leading, spacing: 7) {
