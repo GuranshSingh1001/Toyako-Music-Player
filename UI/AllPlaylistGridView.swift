@@ -236,10 +236,12 @@ struct PlaylistDetailView: View {
     let tracks: [LocalTrack]
     @ObservedObject var library: LocalLibrary
     let onAddSongs: () -> Void
+    var randomizeTrackOrder: Bool = false
 
     @EnvironmentObject private var audioManager: AudioEngineManager
     @State private var searchText = ""
     @State private var sortOption: PlaylistTrackSort = .title
+    @State private var homeShuffleSeed = UInt64.random(in: 1...UInt64.max)
 
     private enum PlaylistTrackSort: String, CaseIterable, Identifiable {
         case title = "Title"
@@ -260,11 +262,15 @@ struct PlaylistDetailView: View {
             uniquingKeysWith: { first, _ in first }
         )
         var seen = Set<String>()
-        return currentPlaylist.trackURLs.compactMap { url in
+        let orderedTracks = currentPlaylist.trackURLs.compactMap { url in
             let path = url.standardizedFileURL.path
             guard seen.insert(path).inserted else { return nil }
             return tracksByPath[path]
         }
+
+        guard randomizeTrackOrder else { return orderedTracks }
+        var generator = PlaylistDetailSeededGenerator(seed: homeShuffleSeed)
+        return orderedTracks.shuffled(using: &generator)
     }
 
     private var filteredTracks: [LocalTrack] {
@@ -274,6 +280,10 @@ struct PlaylistDetailView: View {
             return track.title.localizedCaseInsensitiveContains(query) ||
                 track.artist.localizedCaseInsensitiveContains(query) ||
                 track.album.localizedCaseInsensitiveContains(query)
+        }
+
+        if randomizeTrackOrder {
+            return matchingTracks
         }
 
         switch sortOption {
@@ -329,15 +339,17 @@ struct PlaylistDetailView: View {
         .navigationTitle(currentPlaylist.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Sort By", selection: $sortOption) {
-                        ForEach(PlaylistTrackSort.allCases) { option in
-                            Text(option.rawValue).tag(option)
+            if !randomizeTrackOrder {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort By", selection: $sortOption) {
+                            ForEach(PlaylistTrackSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
                         }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
-                } label: {
-                    Label("Sort", systemImage: "arrow.up.arrow.down")
                 }
             }
         }
@@ -346,5 +358,22 @@ struct PlaylistDetailView: View {
             placement: .navigationBarDrawer(displayMode: .automatic),
             prompt: "Search songs"
         )
+    }
+}
+
+
+private struct PlaylistDetailSeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed ^ 0x9E3779B97F4A7C15
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
+        value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
+        return value ^ (value >> 31)
     }
 }
