@@ -73,7 +73,9 @@ struct ColorfulArtworkBleedBackground: View {
                             .scaleEffect(1.06)
                     }
 
-
+                    // Fixed dark tint: it stays above the animated palette
+                    // and never participates in the artwork transition.
+                    Color.black.opacity(0.40)
                 }
                 .frame(width: size.width, height: size.height)
                 .clipped()
@@ -634,6 +636,9 @@ struct ArtworkBleedPageBackground: View {
                                 .opacity(artworkStore.incomingOpacity)
                         }
 
+                        // One constant overlay above both artwork layers.
+                        // It is not animated or tied to either image opacity.
+                        Color.black.opacity(0.40)
                     }
 
 
