@@ -185,18 +185,23 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                     }
 
-                    Divider()
+                }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Library Checksum", systemImage: "number")
-                            Spacer()
+                Section("Library Checksum") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text("File recognition")
+                                .font(.body)
+                            Spacer(minLength: 8)
+
                             if library.isChecksumComplete {
                                 Label("Complete", systemImage: "checkmark.circle.fill")
                                     .foregroundStyle(.green)
                                     .font(.subheadline.weight(.medium))
                             } else if library.isChecksumWorking {
-                                Text("In progress")
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Working")
                                     .foregroundStyle(.secondary)
                                     .font(.subheadline)
                             } else if library.checksumTotalCount == 0 {
@@ -204,7 +209,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                                     .font(.subheadline)
                             } else {
-                                Text("Needs retry")
+                                Text("Not complete")
                                     .foregroundStyle(.secondary)
                                     .font(.subheadline)
                             }
@@ -212,9 +217,14 @@ struct SettingsView: View {
 
                         if library.checksumTotalCount > 0 {
                             ProgressView(
-                                value: Double(library.checksumCompletedCount),
+                                value: min(
+                                    Double(library.checksumCompletedCount),
+                                    Double(library.checksumTotalCount)
+                                ),
                                 total: Double(library.checksumTotalCount)
                             )
+                            .tint(library.isChecksumComplete ? .green : ToyakoDesign.Color.accent)
+
                             HStack {
                                 Text("\(library.checksumCompletedCount) of \(library.checksumTotalCount) tracks")
                                 Spacer()
@@ -224,15 +234,16 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         } else {
-                            Text("Checksum progress will appear after Toyako has indexed your music.")
+                            Text("Progress appears after Toyako indexes your music.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("Checksums are generated in the background and cached to help Toyako recognize music files after they are moved.")
+                        Text("Toyako uses these checksums to recognize your music if files are moved.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, 2)
                 }
 
                 Section("About") {
