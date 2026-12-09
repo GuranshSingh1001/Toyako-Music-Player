@@ -264,6 +264,7 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
                 .environmentObject(audioManager)
+                .environmentObject(library)
         }
         .overlay {
             AudioLifecycleObserver(library: library, scenePhase: scenePhase)
