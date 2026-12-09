@@ -695,6 +695,10 @@ private struct AudioLifecycleObserver: View {
     var body: some View {
         Color.clear
             .onAppear {
+                // Restore the cached Now Playing identity immediately. The
+                // filesystem scan can take longer, but the mini-player should
+                // never disappear while that background reconciliation runs.
+                audioManager.restoreIfPossible(from: library.tracks)
                 synchronizeIfReady()
             }
             .onChange(of: library.isScanComplete) { _, complete in
