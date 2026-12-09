@@ -292,7 +292,12 @@ class AudioEngineManager: ObservableObject {
            let refreshed =
                 resolve(current) {
 
+            let fileLocationChanged =
+                current.url.standardizedFileURL != refreshed.url.standardizedFileURL
+
             let trackChanged =
+                fileLocationChanged
+                ||
                 current.title !=
                     refreshed.title
                 ||
@@ -310,6 +315,9 @@ class AudioEngineManager: ObservableObject {
 
             if trackChanged {
 
+                let resumePosition = currentTime
+                let shouldResumePlayback = isPlaying
+
                 currentTrack =
                     refreshed
 
@@ -322,6 +330,45 @@ class AudioEngineManager: ObservableObject {
                     track:
                         refreshed
                 )
+
+                if fileLocationChanged {
+                    // The old AVPlayerItem still points at the vanished path.
+                    // Replace it with the recovered URL while retaining the
+                    // exact playback position and paused/playing state.
+                    detachTimeObserver()
+                    detachEndObserver()
+
+                    let item = makePlayerItem(url: refreshed.url)
+                    player.replaceCurrentItem(with: item)
+                    player.volume = volume
+
+                    let safePosition = max(0, min(resumePosition, refreshed.duration))
+                    currentTime = safePosition
+                    playbackProgress = refreshed.duration > 0
+                        ? safePosition / refreshed.duration
+                        : 0
+
+                    player.seek(
+                        to: CMTime(seconds: safePosition, preferredTimescale: 600)
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        if shouldResumePlayback {
+                            self.player.play()
+                        } else {
+                            self.player.pause()
+                        }
+                    }
+
+                    isPlaying = shouldResumePlayback
+                    attachTimeObserver(duration: refreshed.duration)
+                    endObserverToken = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime,
+                        object: item,
+                        queue: .main
+                    ) { [weak self] _ in
+                        self?.handleTrackEnded()
+                    }
+                }
             }
         }
 
