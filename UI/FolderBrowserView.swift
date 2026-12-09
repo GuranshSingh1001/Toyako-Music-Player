@@ -11,6 +11,17 @@ struct FolderBrowserView: View {
     @State private var subfolders: [(url: URL, count: Int)] = []
     @State private var localTracks: [LocalTrack] = []
     @State private var isLoaded = false
+    @State private var searchText = ""
+
+    private var visibleTracks: [LocalTrack] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return localTracks }
+        return localTracks.filter { track in
+            track.title.localizedCaseInsensitiveContains(query) ||
+            track.artist.localizedCaseInsensitiveContains(query) ||
+            track.album.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     var body: some View {
         List {
@@ -37,12 +48,12 @@ struct FolderBrowserView: View {
 
                 if !localTracks.isEmpty {
                     Section(header: Text("Tracks")) {
-                        Button("Select All in Folder") {
-                            for track in localTracks { selectedURLs.insert(track.url.standardizedFileURL) }
+                        Button(searchText.isEmpty ? "Select All in Folder" : "Select All Search Results") {
+                            for track in visibleTracks { selectedURLs.insert(track.url.standardizedFileURL) }
                         }
                         .foregroundStyle(ToyakoDesign.Color.accent)
                         
-                        ForEach(localTracks) { track in
+                        ForEach(visibleTracks) { track in
                             let trackURL = track.url.standardizedFileURL
                             Button {
                                 if selectedURLs.contains(trackURL) {
@@ -84,6 +95,7 @@ struct FolderBrowserView: View {
                 ProgressView().frame(maxWidth: .infinity, alignment: .center)
             }
         }
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search songs in this folder")
         .onAppear(perform: loadContents)
     }
 
