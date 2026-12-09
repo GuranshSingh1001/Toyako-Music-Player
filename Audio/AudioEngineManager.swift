@@ -278,12 +278,12 @@ class AudioEngineManager: ObservableObject {
         ) -> LocalTrack? {
 
             libraryTracks.first {
-                $0.url.standardizedFileURL ==
-                    track.url.standardizedFileURL
+                $0.id == track.id
             }
             ??
             libraryTracks.first {
-                $0.id == track.id
+                $0.url.standardizedFileURL ==
+                    track.url.standardizedFileURL
             }
         }
 
