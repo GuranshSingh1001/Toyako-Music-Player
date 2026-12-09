@@ -125,6 +125,10 @@ class LocalLibrary:
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
         let checksums = cachedChecksums
+        let savedPlayback = ToyakoUnifiedCache.loadPlaybackState()
+            ?? ToyakoUnifiedCache.load()?.playbackState
+        let playbackRecoveryTracks = (savedPlayback?.queue ?? [])
+            + (savedPlayback?.originalQueue ?? [])
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
         }
@@ -136,6 +140,7 @@ class LocalLibrary:
 
             let scan = await Self.runIncrementalScan(
                 cachedTracks: cachedTracks,
+                recoveryTracks: playbackRecoveryTracks,
                 cachedFingerprints: fingerprints,
                 cachedChecksums: checksums,
                 cachedParserVersion: parserVersion
@@ -160,12 +165,16 @@ class LocalLibrary:
                         scan.tracks.map { ($0.id, $0.url.standardizedFileURL) },
                         uniquingKeysWith: { _, newest in newest }
                     )
+                    // Playback snapshots can retain the last known identity
+                    // even if an earlier failed recovery already replaced the
+                    // library's cached row with a new UUID at the moved path.
+                    let recoverySourceTracks = cachedTracks + playbackRecoveryTracks
 
                     // Move the checksum record along with a recovered track.
                     // Otherwise a second move from the new location cannot be
                     // matched on the next scan.
                     var checksumMoves: [(oldPath: String, newPath: String)] = []
-                    for oldTrack in cachedTracks {
+                    for oldTrack in recoverySourceTracks {
                         let oldPath = oldTrack.url.standardizedFileURL.path
                         guard let newURL = newURLByID[oldTrack.id] else { continue }
                         let newPath = newURL.standardizedFileURL.path
@@ -191,7 +200,7 @@ class LocalLibrary:
                     var playlistsChanged = false
                     for playlistIndex in self.playlists.indices {
                         let remapped = self.playlists[playlistIndex].trackURLs.map { oldURL in
-                            guard let oldTrack = cachedTracks.first(where: {
+                            guard let oldTrack = recoverySourceTracks.first(where: {
                                 $0.url.standardizedFileURL == oldURL.standardizedFileURL
                             }), let newURL = newURLByID[oldTrack.id] else { return oldURL }
                             if newURL != oldURL.standardizedFileURL { playlistsChanged = true }
@@ -220,6 +229,7 @@ class LocalLibrary:
     nonisolated
     private static func runIncrementalScan(
         cachedTracks: [LocalTrack],
+        recoveryTracks: [LocalTrack],
         cachedFingerprints: [String: FileFingerprint],
         cachedChecksums: [String: String],
         cachedParserVersion: Int
@@ -309,25 +319,42 @@ class LocalLibrary:
 
         var cachedTrackByCurrentPath = cachedByPath
         let currentPaths = Set(currentFingerprints.keys)
-        let checksumCandidates = cachedTracks.filter { track in
+        var recoveryCandidatesByPath: [String: LocalTrack] = [:]
+        for track in cachedTracks + recoveryTracks {
+            recoveryCandidatesByPath[track.url.standardizedFileURL.path] = track
+        }
+        let checksumCandidates = recoveryCandidatesByPath.values.filter { track in
             let oldPath = track.url.standardizedFileURL.path
             return !currentPaths.contains(oldPath) && cachedChecksums[oldPath] != nil
         }
         // A checksum match is one-to-one: identical audio files must not all
         // inherit the same cached track identity.
-        var candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
-            let oldPath = track.url.standardizedFileURL.path
+        var candidatesBySize: [UInt64: [LocalTrack]] = [:]
+        var legacyCandidatesByFilename: [String: [LocalTrack]] = [:]
+        for candidate in checksumCandidates {
+            let oldPath = candidate.url.standardizedFileURL.path
             let record = cachedChecksums[oldPath] ?? ""
             let components = record.split(separator: ":", maxSplits: 1)
             if components.count == 2, let storedSize = UInt64(components[0]) {
-                return storedSize
+                candidatesBySize[storedSize, default: []].append(candidate)
+            } else if let oldSize = cachedFingerprints[oldPath]?.size {
+                candidatesBySize[oldSize, default: []].append(candidate)
+            } else {
+                // Very old cache entries may have neither an encoded size nor
+                // a retained fingerprint. A moved file normally keeps its
+                // filename, so use that to avoid hashing the entire library.
+                let filename = candidate.url.lastPathComponent.lowercased()
+                legacyCandidatesByFilename[filename, default: []].append(candidate)
             }
-            // Legacy cache entries contain only the SHA-256 digest.
-            return cachedFingerprints[oldPath]?.size ?? 0
-        })
-        for file in files where cachedTrackByCurrentPath[file.url.standardizedFileURL.path] == nil {
-            guard var candidates = candidatesBySize[file.fingerprint.size],
-                  !candidates.isEmpty,
+        }
+
+        for file in files {
+            let path = file.url.standardizedFileURL.path
+            var candidates = candidatesBySize[file.fingerprint.size] ?? []
+            let filenameCandidates = legacyCandidatesByFilename[file.url.lastPathComponent.lowercased()] ?? []
+            let knownIDs = Set(candidates.map(\.id))
+            candidates.append(contentsOf: filenameCandidates.filter { !knownIDs.contains($0.id) })
+            guard !candidates.isEmpty,
                   let digest = await Self.sha256(of: file.url) else {
                 continue
             }
@@ -345,7 +372,10 @@ class LocalLibrary:
 
             let match = candidates.remove(at: matchingIndex)
             candidatesBySize[file.fingerprint.size] = candidates
-            cachedTrackByCurrentPath[file.url.standardizedFileURL.path] = match
+            legacyCandidatesByFilename[file.url.lastPathComponent.lowercased()] = filenameCandidates.filter { $0.id != match.id }
+            // A previous failed scan may already have cached this file under a
+            // fresh UUID. The checksum match must restore the older identity.
+            cachedTrackByCurrentPath[path] = match
         }
 
         // Missing artist/album tags are valid metadata outcomes, not cache
