@@ -11,7 +11,7 @@ import UIKit
 // • Track changes interpolate the palette itself, rather than crossfading two
 //   complete bright backgrounds. This prevents the "flash-bang" effect.
 // • White/near-white artwork pixels are excluded from the dominant palette.
-// • The artwork texture remains very subtle.
+// • The artwork texture remains very subtle and downsampled for Metal safety.
 
 struct ColorfulArtworkBleedBackground: View {
     let artworkData: Data?
@@ -22,9 +22,10 @@ struct ColorfulArtworkBleedBackground: View {
 
     @State private var currentPalette = ArtworkBleedPalette.fallback
     @State private var targetPalette = ArtworkBleedPalette.fallback
-    @State private var transitionProgress: CGFloat = 1.0
-    @State private var transitionID = 0
+    @State private var transitionStartTime: TimeInterval = 0
     @State private var artworkImage: UIImage?
+
+    private let transitionDuration: TimeInterval = 1.10
 
     var body: some View {
         GeometryReader { geometry in
@@ -33,80 +34,71 @@ struct ColorfulArtworkBleedBackground: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
             } else {
                 TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
-                let time = timeline.date.timeIntervalSinceReferenceDate
-                let size = geometry.size
+                    let time = timeline.date.timeIntervalSinceReferenceDate
+                    let size = geometry.size
+                    let progress = easedTransitionProgress(at: time)
 
-                // Interpolate the colours themselves.
-                //
-                // We do NOT stack the old and new cloudy fields. This is what
-                // prevents bright artwork from causing a transition flash.
-                let palette = ArtworkBleedPalette.interpolate(
-                    from: currentPalette,
-                    to: targetPalette,
-                    progress: transitionProgress
-                )
-
-                ZStack {
-                    // Artwork-derived dark base.
-                    palette.baseColor
-
-                    animatedColorField(
-                        colors: palette.colors.map(\.swiftColor),
-                        time: time,
-                        size: size
+                    // Interpolate the colours themselves on every frame using the
+                    // timeline clock so no post-animation timer mutates state.
+                    let palette = ArtworkBleedPalette.interpolate(
+                        from: currentPalette,
+                        to: targetPalette,
+                        progress: progress
                     )
 
-                    // Very faint artwork texture. The cloudy palette remains
-                    // the main visual effect.
-                    if let artworkImage {
-                        Image(uiImage: artworkImage)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(
-                                width: size.width * 1.35,
-                                height: size.height * 1.35
-                            )
-                            .saturation(1.25)
-                            .brightness(colorScheme == .dark ? -0.28 : 0.05)
-                            .opacity(colorScheme == .dark ? 0.045 : 0.025)
-                            .blur(radius: 105)
-                            .scaleEffect(1.06)
+                    ZStack {
+                        // Artwork-derived dark base.
+                        palette.baseColor
+
+                        animatedColorField(
+                            colors: palette.colors.map(\.swiftColor),
+                            time: time,
+                            size: size
+                        )
+
+                        // Very faint downsampled artwork texture. Using a small
+                        // thumbnail avoids oversized Metal blur textures.
+                        if let artworkImage {
+                            Image(uiImage: artworkImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(
+                                    width: size.width * 1.35,
+                                    height: size.height * 1.35
+                                )
+                                .saturation(1.25)
+                                .brightness(colorScheme == .dark ? -0.28 : 0.05)
+                                .opacity(colorScheme == .dark ? 0.045 : 0.025)
+                                .blur(radius: 65)
+                                .scaleEffect(1.06)
+                        }
                     }
-
-                    // Keep the artwork atmosphere visible in both appearances
-                    // without forcing a dark veil over Light Mode.
-                    RadialGradient(
-                        colors: colorScheme == .dark ? [
-                            Color.black.opacity(0.015),
-                            Color.black.opacity(0.08),
-                            Color.black.opacity(0.26)
-                        ] : [
-                            Color.white.opacity(0.08),
-                            Color.clear,
-                            Color.black.opacity(0.035)
-                        ],
-                        center: .center,
-                        startRadius: min(size.width, size.height) * 0.10,
-                        endRadius: max(size.width, size.height) * 0.82
-                    )
-                }
-                .frame(width: size.width, height: size.height)
-                .clipped()
-                .drawingGroup()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
                 }
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .task(id: artworkData?.hashValue) {
-            artworkImage = artworkData.flatMap(UIImage.init(data:))
+        .task(id: artworkData) {
+            // Brief debounce when artworkData temporarily becomes nil during track switches.
+            if artworkData == nil {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                guard !Task.isCancelled else { return }
+            }
 
-            let newPalette = await Task.detached(priority: .userInitiated) {
-                ArtworkBleedPalette.extract(from: artworkData)
+            let dataSnapshot = artworkData
+            let result = await Task.detached(priority: .userInitiated) {
+                let palette = ArtworkBleedPalette.extract(from: dataSnapshot)
+                let thumbnail = ArtworkBleedPalette.makeBlurredThumbnail(
+                    from: dataSnapshot,
+                    maxDimension: 72
+                )
+                return (palette, thumbnail)
             }.value
 
             guard !Task.isCancelled else { return }
-            updatePalette(to: newPalette)
+            updatePalette(to: result.0, newImage: result.1)
         }
     }
 
@@ -164,38 +156,35 @@ struct ColorfulArtworkBleedBackground: View {
 
     // MARK: - Palette Transition
 
-    private func updatePalette(to newPalette: ArtworkBleedPalette) {
-        // Ignore duplicate artwork updates.
-        guard newPalette != targetPalette else { return }
+    private func easedTransitionProgress(at time: TimeInterval) -> CGFloat {
+        guard transitionStartTime > 0 else { return 1.0 }
+        let raw = min(max((time - transitionStartTime) / transitionDuration, 0), 1)
+        // Smoothstep ease-in-out curve.
+        let eased = raw * raw * (3.0 - 2.0 * raw)
+        return CGFloat(eased)
+    }
 
-        transitionID += 1
-        let id = transitionID
+    private func updatePalette(to newPalette: ArtworkBleedPalette, newImage: UIImage?) {
+        let now = Date.timeIntervalSinceReferenceDate
 
-        // If another transition is already running, begin from the exact
-        // palette currently visible on screen rather than jumping back to
-        // the previous track.
+        if newPalette == targetPalette {
+            artworkImage = newImage
+            return
+        }
+
+        // Snapshot the exact palette currently visible on screen so interrupted
+        // transitions continue smoothly without jumping or needing asyncAfter.
+        let currentProgress = easedTransitionProgress(at: now)
         let visiblePalette = ArtworkBleedPalette.interpolate(
             from: currentPalette,
             to: targetPalette,
-            progress: transitionProgress
+            progress: currentProgress
         )
 
         currentPalette = visiblePalette
         targetPalette = newPalette
-        transitionProgress = 0
-
-        withAnimation(
-            .easeInOut(duration: 1.10)
-        ) {
-            transitionProgress = 1.0
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.16) {
-            guard id == transitionID else { return }
-
-            currentPalette = targetPalette
-            transitionProgress = 1.0
-        }
+        artworkImage = newImage
+        transitionStartTime = now
     }
 }
 
@@ -243,6 +232,27 @@ private struct ArtworkBleedPalette: Equatable {
             blue: 0.085
         )
     )
+
+    static func makeBlurredThumbnail(from data: Data?, maxDimension: CGFloat) -> UIImage? {
+        guard let data, let image = UIImage(data: data) else { return nil }
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return nil }
+
+        let scale = min(maxDimension / max(size.width, size.height), 1.0)
+        let targetSize = CGSize(
+            width: max(1, floor(size.width * scale)),
+            height: max(1, floor(size.height * scale))
+        )
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
 
     // Keep all palettes the same length so each cloudy blob has a matching
     // colour during a track transition.
@@ -399,8 +409,6 @@ private struct ArtworkBleedPalette: Equatable {
                 let spread = maxValue - minValue
 
                 // Exclude the white parts which caused the flash-bang.
-                // Keep a little more mid-tone range than the previous version
-                // so the cloudy effect still has enough colour information.
                 guard brightness < 0.88 else { continue }
                 guard brightness > 0.045 else { continue }
                 guard spread > 0.045 else { continue }
@@ -423,8 +431,6 @@ private struct ArtworkBleedPalette: Equatable {
             return fallback
         }
 
-        // Quantize colours into coarse buckets, just like the original
-        // implementation. This keeps the palette varied and cloudy.
         var buckets: [
             Int: (
                 r: CGFloat,
@@ -469,8 +475,6 @@ private struct ArtworkBleedPalette: Equatable {
             let g = bucket.g / bucket.weight
             let b = bucket.b / bucket.weight
 
-            // Limit the luminance of extracted colours. This keeps the
-            // original cloudy look without turning the screen neon.
             let controlled = controlColor(
                 r: r,
                 g: g,
@@ -489,8 +493,6 @@ private struct ArtworkBleedPalette: Equatable {
             count: 6
         )
 
-        // Build the base from the darker average of the extracted palette.
-        // This is no longer pure black, so the "black underneath" disappears.
         let average = normalized.reduce(
             (r: 0.0, g: 0.0, b: 0.0)
         ) { result, color in
@@ -529,8 +531,6 @@ private struct ArtworkBleedPalette: Equatable {
             0.7152 * g +
             0.0722 * b
 
-        // Keep the colour's hue/saturation, but pull very bright colours
-        // down before they enter the cloudy field.
         let brightnessScale: CGFloat
 
         if luminance > 0.68 {
@@ -560,10 +560,10 @@ private struct ArtworkBleedPalette: Equatable {
 private final class ArtworkBleedPageBackgroundStore: ObservableObject {
     static let shared = ArtworkBleedPageBackgroundStore()
 
-    // Keep the outgoing artwork visible underneath the incoming artwork.
     @Published private(set) var image: UIImage?
     @Published private(set) var previousImage: UIImage?
     @Published private(set) var incomingOpacity: Double = 1
+    @Published private(set) var outgoingOpacity: Double = 0
     @Published private(set) var imageURL: URL?
 
     private var loadingURL: URL?
@@ -577,7 +577,14 @@ private final class ArtworkBleedPageBackgroundStore: ObservableObject {
             if loadingURL == url { loadingURL = nil }
             return
         }
-        guard let decoded = data.flatMap(UIImage.init(data:)),
+
+        // Downsample off the main thread so large blur radii never fail Metal limits.
+        let decoded = await Task.detached(priority: .userInitiated) {
+            ArtworkBleedPalette.makeBlurredThumbnail(from: data, maxDimension: 160)
+        }.value
+
+        guard !Task.isCancelled,
+              let decoded,
               loadingURL == url else {
             if loadingURL == url { loadingURL = nil }
             return
@@ -589,10 +596,14 @@ private final class ArtworkBleedPageBackgroundStore: ObservableObject {
         image = decoded
         imageURL = url
         incomingOpacity = 0
+        outgoingOpacity = previousImage == nil ? 0 : 1
         loadingURL = nil
 
+        // Crossfade outgoing out as incoming fades in so removing previousImage
+        // after completion never causes a sudden brightness/opacity drop.
         withAnimation(.easeInOut(duration: 1.15)) {
             incomingOpacity = 1
+            outgoingOpacity = 0
         }
 
         try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -615,7 +626,7 @@ struct ArtworkBleedPageBackground: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: size.width * 1.18, height: size.height * 1.18)
-                .blur(radius: colorScheme == .dark ? 72 : 88)
+                .blur(radius: colorScheme == .dark ? 56 : 68)
                 .saturation(1.10)
                 .opacity(colorScheme == .dark ? 0.22 : 0.075)
                 .scaleEffect(1.08)
@@ -624,7 +635,7 @@ struct ArtworkBleedPageBackground: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: size.width * 1.04, height: size.height * 1.04)
-                .blur(radius: colorScheme == .dark ? 115 : 130)
+                .blur(radius: colorScheme == .dark ? 88 : 100)
                 .saturation(1.05)
                 .opacity(colorScheme == .dark ? 0.13 : 0.045)
         }
@@ -635,29 +646,19 @@ struct ArtworkBleedPageBackground: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                // The page background is appearance-aware. The previous
-                // implementation always started with black and then added
-                // dark artwork veils, which made Light Mode look like a
-                // dimmed Dark Mode screen.
-                Color(uiColor: .systemBackground)
+                Color.clear
 
                 if bleedingEffect {
                     ZStack {
                         if let outgoingImage = artworkStore.previousImage {
                             artworkLayer(outgoingImage, size: proxy.size)
+                                .opacity(artworkStore.outgoingOpacity)
                         }
                         if let incomingImage = artworkStore.image {
                             artworkLayer(incomingImage, size: proxy.size)
                                 .opacity(artworkStore.incomingOpacity)
                         }
-
-                        // One persistent veil above the complete artwork
-                        // crossfade. It never participates in image animation.
-                        Color.black.opacity(0.40)
-                            .allowsHitTesting(false)
                     }
-
-
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
