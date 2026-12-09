@@ -40,6 +40,9 @@ struct ColorfulArtworkBleedBackground: View {
 
                     // Interpolate the colours themselves on every frame using the
                     // timeline clock so no post-animation timer mutates state.
+                    //
+                    // We do NOT stack the old and new cloudy fields. This is what
+                    // prevents bright artwork from causing a transition flash.
                     let palette = ArtworkBleedPalette.interpolate(
                         from: currentPalette,
                         to: targetPalette,
@@ -72,6 +75,23 @@ struct ColorfulArtworkBleedBackground: View {
                                 .blur(radius: 65)
                                 .scaleEffect(1.06)
                         }
+
+                        // Keep the artwork atmosphere visible in both appearances
+                        // without forcing a dark veil over Light Mode.
+                        RadialGradient(
+                            colors: colorScheme == .dark ? [
+                                Color.black.opacity(0.015),
+                                Color.black.opacity(0.08),
+                                Color.black.opacity(0.26)
+                            ] : [
+                                Color.white.opacity(0.08),
+                                Color.clear,
+                                Color.black.opacity(0.035)
+                            ],
+                            center: .center,
+                            startRadius: min(size.width, size.height) * 0.10,
+                            endRadius: max(size.width, size.height) * 0.82
+                        )
                     }
                     .frame(width: size.width, height: size.height)
                     .clipped()
@@ -167,6 +187,7 @@ struct ColorfulArtworkBleedBackground: View {
     private func updatePalette(to newPalette: ArtworkBleedPalette, newImage: UIImage?) {
         let now = Date.timeIntervalSinceReferenceDate
 
+        // Ignore duplicate palette updates while keeping the latest thumbnail.
         if newPalette == targetPalette {
             artworkImage = newImage
             return
@@ -409,6 +430,8 @@ private struct ArtworkBleedPalette: Equatable {
                 let spread = maxValue - minValue
 
                 // Exclude the white parts which caused the flash-bang.
+                // Keep a little more mid-tone range than the previous version
+                // so the cloudy effect still has enough colour information.
                 guard brightness < 0.88 else { continue }
                 guard brightness > 0.045 else { continue }
                 guard spread > 0.045 else { continue }
@@ -431,6 +454,8 @@ private struct ArtworkBleedPalette: Equatable {
             return fallback
         }
 
+        // Quantize colours into coarse buckets, just like the original
+        // implementation. This keeps the palette varied and cloudy.
         var buckets: [
             Int: (
                 r: CGFloat,
@@ -475,6 +500,8 @@ private struct ArtworkBleedPalette: Equatable {
             let g = bucket.g / bucket.weight
             let b = bucket.b / bucket.weight
 
+            // Limit the luminance of extracted colours. This keeps the
+            // original cloudy look without turning the screen neon.
             let controlled = controlColor(
                 r: r,
                 g: g,
@@ -493,6 +520,8 @@ private struct ArtworkBleedPalette: Equatable {
             count: 6
         )
 
+        // Build the base from the darker average of the extracted palette.
+        // This is no longer pure black, so the "black underneath" disappears.
         let average = normalized.reduce(
             (r: 0.0, g: 0.0, b: 0.0)
         ) { result, color in
@@ -531,6 +560,8 @@ private struct ArtworkBleedPalette: Equatable {
             0.7152 * g +
             0.0722 * b
 
+        // Keep the colour's hue/saturation, but pull very bright colours
+        // down before they enter the cloudy field.
         let brightnessScale: CGFloat
 
         if luminance > 0.68 {
@@ -560,6 +591,7 @@ private struct ArtworkBleedPalette: Equatable {
 private final class ArtworkBleedPageBackgroundStore: ObservableObject {
     static let shared = ArtworkBleedPageBackgroundStore()
 
+    // Keep the outgoing artwork visible underneath the incoming artwork.
     @Published private(set) var image: UIImage?
     @Published private(set) var previousImage: UIImage?
     @Published private(set) var incomingOpacity: Double = 1
@@ -646,7 +678,11 @@ struct ArtworkBleedPageBackground: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.clear
+                // The page background is appearance-aware. The previous
+                // implementation always started with black and then added
+                // dark artwork veils, which made Light Mode look like a
+                // dimmed Dark Mode screen.
+                Color(uiColor: .systemBackground)
 
                 if bleedingEffect {
                     ZStack {
@@ -658,6 +694,11 @@ struct ArtworkBleedPageBackground: View {
                             artworkLayer(incomingImage, size: proxy.size)
                                 .opacity(artworkStore.incomingOpacity)
                         }
+
+                        // One persistent veil above the complete artwork
+                        // crossfade. It never participates in image animation.
+                        Color.black.opacity(0.40)
+                            .allowsHitTesting(false)
                     }
                 }
             }
