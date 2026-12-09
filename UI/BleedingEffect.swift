@@ -651,49 +651,58 @@ struct ArtworkBleedPageBackground: View {
                         }
                     }
 
-                    if colorScheme == .dark {
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.52),
-                                Color.black.opacity(0.30),
-                                Color.black.opacity(0.62)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                    // Keep the tonal treatment outside the artwork crossfade
+                    // and explicitly disable inherited animation for it. Only
+                    // the artwork pixels should morph; the dark/light veil
+                    // must already be present on frame one and remain constant.
+                    Group {
+                        if colorScheme == .dark {
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(0.52),
+                                    Color.black.opacity(0.30),
+                                    Color.black.opacity(0.62)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
 
-                        RadialGradient(
-                            colors: [
-                                Color.black.opacity(0.08),
-                                Color.black.opacity(0.34)
-                            ],
-                            center: .center,
-                            startRadius: 80,
-                            endRadius: max(proxy.size.width, proxy.size.height) * 0.78
-                        )
-                    } else {
-                        // Keep the light appearance bright and readable while
-                        // retaining a very subtle artwork-derived atmosphere.
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.20),
-                                Color.clear,
-                                Color.white.opacity(0.28)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                            RadialGradient(
+                                colors: [
+                                    Color.black.opacity(0.08),
+                                    Color.black.opacity(0.34)
+                                ],
+                                center: .center,
+                                startRadius: 80,
+                                endRadius: max(proxy.size.width, proxy.size.height) * 0.78
+                            )
+                        } else {
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.20),
+                                    Color.clear,
+                                    Color.white.opacity(0.28)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
 
-                        RadialGradient(
-                            colors: [
-                                Color.white.opacity(0.10),
-                                Color.black.opacity(0.035)
-                            ],
-                            center: .center,
-                            startRadius: 80,
-                            endRadius: max(proxy.size.width, proxy.size.height) * 0.78
-                        )
+                            RadialGradient(
+                                colors: [
+                                    Color.white.opacity(0.10),
+                                    Color.black.opacity(0.035)
+                                ],
+                                center: .center,
+                                startRadius: 80,
+                                endRadius: max(proxy.size.width, proxy.size.height) * 0.78
+                            )
+                        }
                     }
+                    .transaction { transaction in
+                        transaction.animation = nil
+                        transaction.disablesAnimations = true
+                    }
+                    .zIndex(2)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
