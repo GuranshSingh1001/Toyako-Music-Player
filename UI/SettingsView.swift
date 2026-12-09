@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var audioManager: AudioEngineManager
     @EnvironmentObject private var remoteServer: RemoteServer
+    @EnvironmentObject private var library: LocalLibrary
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
@@ -182,6 +183,55 @@ struct SettingsView: View {
                         Text("Remote server error: \(error)")
                             .font(.caption)
                             .foregroundStyle(.red)
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Library Checksum", systemImage: "number")
+                            Spacer()
+                            if library.isChecksumComplete {
+                                Label("Complete", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .font(.subheadline.weight(.medium))
+                            } else if library.isChecksumWorking {
+                                Text("In progress")
+                                    .foregroundStyle(.secondary)
+                                    .font(.subheadline)
+                            } else if library.checksumTotalCount == 0 {
+                                Text("Waiting")
+                                    .foregroundStyle(.secondary)
+                                    .font(.subheadline)
+                            } else {
+                                Text("Needs retry")
+                                    .foregroundStyle(.secondary)
+                                    .font(.subheadline)
+                            }
+                        }
+
+                        if library.checksumTotalCount > 0 {
+                            ProgressView(
+                                value: Double(library.checksumCompletedCount),
+                                total: Double(library.checksumTotalCount)
+                            )
+                            HStack {
+                                Text("\(library.checksumCompletedCount) of \(library.checksumTotalCount) tracks")
+                                Spacer()
+                                Text("\(Int((Double(library.checksumCompletedCount) / Double(library.checksumTotalCount) * 100).rounded()))%")
+                                    .monospacedDigit()
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        } else {
+                            Text("Checksum progress will appear after Toyako has indexed your music.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text("Checksums are generated in the background and cached to help Toyako recognize music files after they are moved.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
