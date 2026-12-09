@@ -350,16 +350,17 @@ class LocalLibrary:
 
         for file in files {
             let path = file.url.standardizedFileURL.path
-            var candidates = candidatesBySize[file.fingerprint.size] ?? []
-            let filenameCandidates = legacyCandidatesByFilename[file.url.lastPathComponent.lowercased()] ?? []
-            let knownIDs = Set(candidates.map(\.id))
-            candidates.append(contentsOf: filenameCandidates.filter { !knownIDs.contains($0.id) })
+            let filename = file.url.lastPathComponent.lowercased()
+            let sizeCandidates = candidatesBySize[file.fingerprint.size] ?? []
+            let filenameCandidates = legacyCandidatesByFilename[filename] ?? []
+            let knownIDs = Set(sizeCandidates.map(\.id))
+            let candidates = sizeCandidates + filenameCandidates.filter { !knownIDs.contains($0.id) }
             guard !candidates.isEmpty,
                   let digest = await Self.sha256(of: file.url) else {
                 continue
             }
 
-            let matchingIndex = candidates.firstIndex { candidate in
+            let match = candidates.first { candidate in
                 let oldPath = candidate.url.standardizedFileURL.path
                 let record = cachedChecksums[oldPath] ?? ""
                 let components = record.split(separator: ":", maxSplits: 1)
@@ -368,11 +369,13 @@ class LocalLibrary:
                     : record
                 return !storedDigest.isEmpty && storedDigest == digest
             }
-            guard let matchingIndex else { continue }
+            guard let match else { continue }
 
-            let match = candidates.remove(at: matchingIndex)
-            candidatesBySize[file.fingerprint.size] = candidates
-            legacyCandidatesByFilename[file.url.lastPathComponent.lowercased()] = filenameCandidates.filter { $0.id != match.id }
+            // Remove the matched identity from both lookup buckets so duplicate
+            // audio files cannot claim the same historical track ID.
+            candidatesBySize[file.fingerprint.size]?.removeAll { $0.id == match.id }
+            legacyCandidatesByFilename[filename]?.removeAll { $0.id == match.id }
+
             // A previous failed scan may already have cached this file under a
             // fresh UUID. The checksum match must restore the older identity.
             cachedTrackByCurrentPath[path] = match
