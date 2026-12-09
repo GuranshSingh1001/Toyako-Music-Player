@@ -241,6 +241,7 @@ struct PlaylistDetailView: View {
     @EnvironmentObject private var audioManager: AudioEngineManager
     @State private var searchText = ""
     @State private var sortOption: PlaylistTrackSort = .title
+    @State private var sortAscending = true
     @State private var homeShuffleSeed = UInt64.random(in: 1...UInt64.max)
 
     private enum PlaylistTrackSort: String, CaseIterable, Identifiable {
@@ -251,6 +252,9 @@ struct PlaylistDetailView: View {
 
         var id: String { rawValue }
     }
+
+    private var sortOptionStorageKey: String { "Toyako.Playlist.SortCriterion.\(playlist.id.uuidString)" }
+    private var sortDirectionStorageKey: String { "Toyako.Playlist.SortAscending.\(playlist.id.uuidString)" }
 
     private var currentPlaylist: Playlist {
         library.playlists.first(where: { $0.id == playlist.id }) ?? playlist
@@ -286,28 +290,30 @@ struct PlaylistDetailView: View {
             return matchingTracks
         }
 
+        let sortedTracks: [LocalTrack]
         switch sortOption {
         case .title:
-            return matchingTracks.sorted {
+            sortedTracks = matchingTracks.sorted {
                 $0.title.localizedStandardCompare($1.title) == .orderedAscending
             }
         case .artist:
-            return matchingTracks.sorted {
+            sortedTracks = matchingTracks.sorted {
                 let comparison = $0.artist.localizedStandardCompare($1.artist)
                 return comparison == .orderedSame
                     ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
                     : comparison == .orderedAscending
             }
         case .album:
-            return matchingTracks.sorted {
+            sortedTracks = matchingTracks.sorted {
                 let comparison = $0.album.localizedStandardCompare($1.album)
                 return comparison == .orderedSame
                     ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
                     : comparison == .orderedAscending
             }
         case .duration:
-            return matchingTracks.sorted { $0.duration < $1.duration }
+            sortedTracks = matchingTracks.sorted { $0.duration < $1.duration }
         }
+        return sortAscending ? sortedTracks : Array(sortedTracks.reversed())
     }
 
     // Use the exact same artwork-selection rule as the Playlists page so the
@@ -347,6 +353,11 @@ struct PlaylistDetailView: View {
                                 Text(option.rawValue).tag(option)
                             }
                         }
+                        Divider()
+                        Picker("Order", selection: $sortAscending) {
+                            Text("Ascending").tag(true)
+                            Text("Descending").tag(false)
+                        }
                     } label: {
                         Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
@@ -358,6 +369,19 @@ struct PlaylistDetailView: View {
             placement: .navigationBarDrawer(displayMode: .automatic),
             prompt: "Search songs"
         )
+        .onAppear {
+            if let saved = UserDefaults.standard.string(forKey: sortOptionStorageKey),
+               let option = PlaylistTrackSort(rawValue: saved) {
+                sortOption = option
+            }
+            sortAscending = UserDefaults.standard.object(forKey: sortDirectionStorageKey) as? Bool ?? true
+        }
+        .onChange(of: sortOption) { newValue in
+            UserDefaults.standard.set(newValue.rawValue, forKey: sortOptionStorageKey)
+        }
+        .onChange(of: sortAscending) { newValue in
+            UserDefaults.standard.set(newValue, forKey: sortDirectionStorageKey)
+        }
     }
 }
 
