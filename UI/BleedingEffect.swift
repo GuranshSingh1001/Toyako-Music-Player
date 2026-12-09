@@ -560,10 +560,14 @@ private struct ArtworkBleedPalette: Equatable {
 private final class ArtworkBleedPageBackgroundStore: ObservableObject {
     static let shared = ArtworkBleedPageBackgroundStore()
 
+    // Keep the outgoing artwork visible underneath the incoming artwork.
     @Published private(set) var image: UIImage?
+    @Published private(set) var previousImage: UIImage?
+    @Published private(set) var incomingOpacity: Double = 1
     @Published private(set) var imageURL: URL?
 
     private var loadingURL: URL?
+    private var transitionID = 0
 
     func load(_ url: URL?) async {
         guard let url, url != imageURL, url != loadingURL else { return }
@@ -573,13 +577,27 @@ private final class ArtworkBleedPageBackgroundStore: ObservableObject {
             if loadingURL == url { loadingURL = nil }
             return
         }
-        let decoded = data.flatMap(UIImage.init(data:))
-        guard loadingURL == url else { return }
-        withAnimation(.easeInOut(duration: 0.9)) {
-            image = decoded
-            imageURL = url
+        guard let decoded = data.flatMap(UIImage.init(data:)),
+              loadingURL == url else {
+            if loadingURL == url { loadingURL = nil }
+            return
         }
+
+        transitionID += 1
+        let id = transitionID
+        previousImage = image
+        image = decoded
+        imageURL = url
+        incomingOpacity = 0
         loadingURL = nil
+
+        withAnimation(.easeInOut(duration: 1.15)) {
+            incomingOpacity = 1
+        }
+
+        try? await Task.sleep(for: .milliseconds(1200))
+        guard id == transitionID else { return }
+        previousImage = nil
     }
 }
 
@@ -589,6 +607,29 @@ struct ArtworkBleedPageBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ToyakoPreferences.bleedingEffectKey) private var bleedingEffect = true
     @ObservedObject private var artworkStore = ArtworkBleedPageBackgroundStore.shared
+
+    @ViewBuilder
+    private func artworkLayer(_ image: UIImage, size: CGSize) -> some View {
+        ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width * 1.18, height: size.height * 1.18)
+                .blur(radius: colorScheme == .dark ? 72 : 88)
+                .saturation(1.10)
+                .opacity(colorScheme == .dark ? 0.22 : 0.075)
+                .scaleEffect(1.08)
+
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width * 1.04, height: size.height * 1.04)
+                .blur(radius: colorScheme == .dark ? 115 : 130)
+                .saturation(1.05)
+                .opacity(colorScheme == .dark ? 0.13 : 0.045)
+        }
+        .frame(width: size.width, height: size.height)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -600,33 +641,14 @@ struct ArtworkBleedPageBackground: View {
                 Color(uiColor: .systemBackground)
 
                 if bleedingEffect {
-                    if let artworkImage = artworkStore.image {
-                        ZStack {
-                            Image(uiImage: artworkImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(
-                                    width: proxy.size.width * 1.18,
-                                    height: proxy.size.height * 1.18
-                                )
-                                .blur(radius: colorScheme == .dark ? 72 : 88)
-                                .saturation(1.10)
-                                .opacity(colorScheme == .dark ? 0.22 : 0.075)
-                                .scaleEffect(1.08)
-
-                            Image(uiImage: artworkImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(
-                                    width: proxy.size.width * 1.04,
-                                    height: proxy.size.height * 1.04
-                                )
-                                .blur(radius: colorScheme == .dark ? 115 : 130)
-                                .saturation(1.05)
-                                .opacity(colorScheme == .dark ? 0.13 : 0.045)
+                    ZStack {
+                        if let outgoingImage = artworkStore.previousImage {
+                            artworkLayer(outgoingImage, size: proxy.size)
                         }
-                        .id(artworkStore.imageURL)
-                        .transition(.opacity)
+                        if let incomingImage = artworkStore.image {
+                            artworkLayer(incomingImage, size: proxy.size)
+                                .opacity(artworkStore.incomingOpacity)
+                        }
                     }
 
                     if colorScheme == .dark {
@@ -682,6 +704,5 @@ struct ArtworkBleedPageBackground: View {
         .task(id: artworkURL) {
             await artworkStore.load(artworkURL)
         }
-        .animation(.easeInOut(duration: 0.9), value: artworkStore.imageURL)
     }
 }
