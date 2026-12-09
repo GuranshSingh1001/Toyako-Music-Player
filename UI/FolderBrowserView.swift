@@ -95,7 +95,7 @@ struct FolderBrowserView: View {
                 ProgressView().frame(maxWidth: .infinity, alignment: .center)
             }
         }
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search songs in this folder")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search songs")
         .onAppear(perform: loadContents)
     }
 
