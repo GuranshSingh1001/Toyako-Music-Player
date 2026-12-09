@@ -348,11 +348,11 @@ class LocalLibrary:
             cachedTrackByCurrentPath[file.url.standardizedFileURL.path] = match
         }
 
+        // Missing artist/album tags are valid metadata outcomes, not cache
+        // corruption. Reparsing the entire library because one track lacks
+        // optional tags caused repeated multi-second startup stalls.
         let cacheNeedsMetadataRepair = cachedTracks.contains { track in
-            track.title.isEmpty
-                || track.artist == "Unknown Artist"
-                || track.album == "Unknown Album"
-                || track.duration <= 0
+            track.title.isEmpty || track.duration <= 0
         }
 
         // Fast path: the binary cache already contains the exact file set and
@@ -384,8 +384,6 @@ class LocalLibrary:
             if let cached = cachedTrackByCurrentPath[path],
                !needsParserMigration,
                !cached.title.isEmpty,
-               cached.artist != "Unknown Artist",
-               cached.album != "Unknown Album",
                cached.duration > 0,
                cached.url.standardizedFileURL.path != path {
 
@@ -409,8 +407,6 @@ class LocalLibrary:
                       !needsParserMigration,
                       cachedFingerprints[path] == file.fingerprint,
                       !cached.title.isEmpty,
-                      cached.artist != "Unknown Artist",
-                      cached.album != "Unknown Album",
                       cached.duration > 0 {
 
                 result.append(cached)
