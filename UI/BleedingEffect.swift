@@ -627,51 +627,6 @@ struct ArtworkBleedPageBackground: View {
                 .blur(radius: colorScheme == .dark ? 115 : 130)
                 .saturation(1.05)
                 .opacity(colorScheme == .dark ? 0.13 : 0.045)
-
-            // Bake the appearance veil into BOTH outgoing and incoming
-            // artwork layers. It therefore exists for every frame of the
-            // crossfade and cannot pop in when the outgoing layer is removed.
-            if colorScheme == .dark {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.52),
-                        Color.black.opacity(0.30),
-                        Color.black.opacity(0.62)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                RadialGradient(
-                    colors: [
-                        Color.black.opacity(0.08),
-                        Color.black.opacity(0.34)
-                    ],
-                    center: .center,
-                    startRadius: 80,
-                    endRadius: max(size.width, size.height) * 0.78
-                )
-            } else {
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.20),
-                        Color.clear,
-                        Color.white.opacity(0.28)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                RadialGradient(
-                    colors: [
-                        Color.white.opacity(0.10),
-                        Color.black.opacity(0.035)
-                    ],
-                    center: .center,
-                    startRadius: 80,
-                    endRadius: max(size.width, size.height) * 0.78
-                )
-            }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -695,6 +650,11 @@ struct ArtworkBleedPageBackground: View {
                             artworkLayer(incomingImage, size: proxy.size)
                                 .opacity(artworkStore.incomingOpacity)
                         }
+
+                        // One persistent veil above the complete artwork
+                        // crossfade. It never participates in image animation.
+                        Color.black.opacity(0.40)
+                            .allowsHitTesting(false)
                     }
 
 
