@@ -359,7 +359,20 @@ class LocalLibrary:
             }
         }
 
-        for file in files {
+        // Check same-name files first. A normal folder move preserves the
+        // filename, so this usually identifies the moved track immediately
+        // instead of hashing every unrelated file with a coincidentally equal
+        // byte size.
+        let candidateFilenames = Set(
+            checksumCandidates.map { $0.url.lastPathComponent.lowercased() }
+        )
+        let prioritizedFiles = files.sorted {
+            let lhsMatchesName = candidateFilenames.contains($0.url.lastPathComponent.lowercased())
+            let rhsMatchesName = candidateFilenames.contains($1.url.lastPathComponent.lowercased())
+            return lhsMatchesName && !rhsMatchesName
+        }
+
+        for file in prioritizedFiles {
             let path = file.url.standardizedFileURL.path
             let filename = file.url.lastPathComponent.lowercased()
             let sizeCandidates = candidatesBySize[file.fingerprint.size] ?? []
