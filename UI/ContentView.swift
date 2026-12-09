@@ -695,13 +695,11 @@ private struct AudioLifecycleObserver: View {
     var body: some View {
         Color.clear
             .onAppear {
-                synchronize()
+                synchronizeIfReady()
             }
-            .onChange(of: library.tracks) { _, tracks in
-                audioManager.restoreIfPossible(from: tracks)
-                audioManager.synchronizeLibrary(tracks)
-                if let current = audioManager.currentTrack {
-                    library.refreshArtwork(for: current)
+            .onChange(of: library.isScanComplete) { _, complete in
+                if complete {
+                    synchronize()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -711,7 +709,13 @@ private struct AudioLifecycleObserver: View {
             }
     }
 
+    private func synchronizeIfReady() {
+        guard library.isScanComplete else { return }
+        synchronize()
+    }
+
     private func synchronize() {
+        guard library.isScanComplete else { return }
         audioManager.restoreIfPossible(from: library.tracks)
         audioManager.synchronizeLibrary(library.tracks)
         if let current = audioManager.currentTrack {
