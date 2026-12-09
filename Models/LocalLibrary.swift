@@ -31,6 +31,11 @@ class LocalLibrary:
     @Published var statusMessage:
         String = "Scanning..."
 
+    @Published private(set) var checksumCompletedCount: Int = 0
+    @Published private(set) var checksumTotalCount: Int = 0
+    @Published private(set) var isChecksumWorking: Bool = false
+    @Published private(set) var isChecksumComplete: Bool = false
+
     private var cachedFingerprints: [String: FileFingerprint] = [:]
     private var cachedChecksums: [String: String] = [:]
     private var checksumTask: Task<Void, Never>?
@@ -500,26 +505,49 @@ class LocalLibrary:
         let known = cachedChecksums
         let fingerprints = cachedFingerprints
         let missing = snapshot.filter { known[$0.url.standardizedFileURL.path] == nil }
-        guard !missing.isEmpty else { return }
+
         checksumTask?.cancel()
+        checksumTotalCount = snapshot.count
+        checksumCompletedCount = snapshot.count - missing.count
+        isChecksumComplete = !snapshot.isEmpty && missing.isEmpty
+        isChecksumWorking = !missing.isEmpty
+
+        guard !missing.isEmpty else { return }
+
         checksumTask = Task.detached(priority: .background) { [weak self] in
             var additions: [String: String] = [:]
+            var completed = snapshot.count - missing.count
+
             for track in missing {
                 if Task.isCancelled { return }
                 let path = track.url.standardizedFileURL.path
-                guard fingerprints[path] != nil,
-                      let digest = await Self.sha256(of: track.url) else { continue }
-                additions[path] = "\(fingerprints[path]?.size ?? 0):\(digest)"
+                if let fingerprint = fingerprints[path],
+                   let digest = await Self.sha256(of: track.url) {
+                    additions[path] = "\(fingerprint.size):\(digest)"
+                    completed += 1
+                }
+
+                await MainActor.run {
+                    guard let self else { return }
+                    self.checksumCompletedCount = completed
+                }
             }
-            guard !Task.isCancelled, !additions.isEmpty else { return }
-            ToyakoUnifiedCache.update { cache in
-                var values = cache.checksums ?? [:]
-                values.merge(additions) { _, new in new }
-                cache.checksums = values
+
+            guard !Task.isCancelled else { return }
+
+            if !additions.isEmpty {
+                ToyakoUnifiedCache.update { cache in
+                    var values = cache.checksums ?? [:]
+                    values.merge(additions) { _, new in new }
+                    cache.checksums = values
+                }
             }
+
             await MainActor.run {
                 guard let self else { return }
                 self.cachedChecksums.merge(additions) { _, new in new }
+                self.isChecksumWorking = false
+                self.isChecksumComplete = self.checksumCompletedCount == self.checksumTotalCount
             }
         }
     }
