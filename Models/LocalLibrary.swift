@@ -170,9 +170,13 @@ class LocalLibrary:
                     // library's cached row with a new UUID at the moved path.
                     let recoverySourceTracks = cachedTracks + playbackRecoveryTracks
 
-                    // Move the checksum record along with a recovered track.
-                    // Otherwise a second move from the new location cannot be
-                    // matched on the next scan.
+                    // A changed file at the same path must be re-hashed.
+                    for path in scan.fingerprints.keys where fingerprints[path] != scan.fingerprints[path] {
+                        self.cachedChecksums.removeValue(forKey: path)
+                    }
+
+                    // Move the checksum record after invalidation so it is
+                    // retained at the recovered location for future moves.
                     var checksumMoves: [(oldPath: String, newPath: String)] = []
                     for oldTrack in recoverySourceTracks {
                         let oldPath = oldTrack.url.standardizedFileURL.path
@@ -210,11 +214,6 @@ class LocalLibrary:
                     }
                     if playlistsChanged { self.savePlaylists() }
 
-                    // A changed file at the same path must be re-hashed; checksums
-                    // for disappeared paths are retained for move detection.
-                    for path in scan.fingerprints.keys where fingerprints[path] != scan.fingerprints[path] {
-                        self.cachedChecksums.removeValue(forKey: path)
-                    }
                     self.cachedParserVersion = 3
                     self.rebuildGroups()
                     self.statusMessage = "Indexed \(scan.tracks.count) tracks"
@@ -308,6 +307,18 @@ class LocalLibrary:
             }
         )
 
+        // Return immediately when the file set is unchanged. Don't re-hash
+        // same-sized files for a stale recovery candidate on every app launch.
+        let cacheNeedsMetadataRepair = cachedTracks.contains {
+            $0.title.isEmpty || $0.duration <= 0
+        }
+        if currentFingerprints == cachedFingerprints,
+           files.count == cachedTracks.count,
+           !cachedTracks.isEmpty,
+           !cacheNeedsMetadataRepair {
+            return (cachedTracks, cachedFingerprints)
+        }
+
         let cachedByPath = Dictionary(
             uniqueKeysWithValues: cachedTracks.map {
                 (
@@ -381,24 +392,7 @@ class LocalLibrary:
             cachedTrackByCurrentPath[path] = match
         }
 
-        // Missing artist/album tags are valid metadata outcomes, not cache
-        // corruption. Reparsing the entire library because one track lacks
-        // optional tags caused repeated multi-second startup stalls.
-        let cacheNeedsMetadataRepair = cachedTracks.contains { track in
-            track.title.isEmpty || track.duration <= 0
-        }
 
-        // Fast path: the binary cache already contains the exact file set and
-        // fingerprints. No AVAsset is opened at all.
-        if currentFingerprints == cachedFingerprints,
-           files.count == cachedTracks.count,
-           !cachedTracks.isEmpty,
-           !cacheNeedsMetadataRepair {
-            return (
-                cachedTracks,
-                cachedFingerprints
-            )
-        }
 
         var result: [LocalTrack] = []
         result.reserveCapacity(files.count)
