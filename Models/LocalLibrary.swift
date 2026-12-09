@@ -35,6 +35,7 @@ class LocalLibrary:
     @Published private(set) var checksumTotalCount: Int = 0
     @Published private(set) var isChecksumWorking: Bool = false
     @Published private(set) var isChecksumComplete: Bool = false
+    @Published private(set) var isScanComplete: Bool = false
 
     private var cachedFingerprints: [String: FileFingerprint] = [:]
     private var cachedChecksums: [String: String] = [:]
@@ -118,6 +119,7 @@ class LocalLibrary:
 
     func reloadFiles() {
         scanTask?.cancel()
+        isScanComplete = false
 
         let cachedTracks = tracks
         let fingerprints = cachedFingerprints
@@ -144,7 +146,7 @@ class LocalLibrary:
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
-                guard !scan.tracks.isEmpty || !cachedTracks.isEmpty else { return }
+                guard !Task.isCancelled else { return }
 
                 let libraryChanged = scan.tracks != cachedTracks || scan.fingerprints != fingerprints
 
@@ -210,6 +212,7 @@ class LocalLibrary:
                     self.saveUnifiedCache()
                 }
                 self.scheduleMissingChecksums()
+                self.isScanComplete = true
             }
         }
     }
@@ -313,8 +316,14 @@ class LocalLibrary:
         // A checksum match is one-to-one: identical audio files must not all
         // inherit the same cached track identity.
         var candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
-            let record = cachedChecksums[track.url.standardizedFileURL.path] ?? ""
-            return UInt64(record.split(separator: ":", maxSplits: 1).first ?? "0") ?? 0
+            let oldPath = track.url.standardizedFileURL.path
+            let record = cachedChecksums[oldPath] ?? ""
+            let components = record.split(separator: ":", maxSplits: 1)
+            if components.count == 2, let storedSize = UInt64(components[0]) {
+                return storedSize
+            }
+            // Legacy cache entries contain only the SHA-256 digest.
+            return cachedFingerprints[oldPath]?.size ?? 0
         })
         for file in files where cachedTrackByCurrentPath[file.url.standardizedFileURL.path] == nil {
             guard var candidates = candidatesBySize[file.fingerprint.size],
@@ -324,8 +333,13 @@ class LocalLibrary:
             }
 
             let matchingIndex = candidates.firstIndex { candidate in
-                let record = cachedChecksums[candidate.url.standardizedFileURL.path] ?? ""
-                return record.split(separator: ":", maxSplits: 1).last.map(String.init) == digest
+                let oldPath = candidate.url.standardizedFileURL.path
+                let record = cachedChecksums[oldPath] ?? ""
+                let components = record.split(separator: ":", maxSplits: 1)
+                let storedDigest = components.count == 2
+                    ? String(components[1])
+                    : record
+                return !storedDigest.isEmpty && storedDigest == digest
             }
             guard let matchingIndex else { continue }
 
