@@ -73,9 +73,22 @@ struct ColorfulArtworkBleedBackground: View {
                             .scaleEffect(1.06)
                     }
 
-                    // Fixed dark tint: it stays above the animated palette
-                    // and never participates in the artwork transition.
-                    Color.black.opacity(0.40)
+                    // Keep the artwork atmosphere visible in both appearances
+                    // without forcing a dark veil over Light Mode.
+                    RadialGradient(
+                        colors: colorScheme == .dark ? [
+                            Color.black.opacity(0.015),
+                            Color.black.opacity(0.08),
+                            Color.black.opacity(0.26)
+                        ] : [
+                            Color.white.opacity(0.08),
+                            Color.clear,
+                            Color.black.opacity(0.035)
+                        ],
+                        center: .center,
+                        startRadius: min(size.width, size.height) * 0.10,
+                        endRadius: max(size.width, size.height) * 0.82
+                    )
                 }
                 .frame(width: size.width, height: size.height)
                 .clipped()
@@ -622,9 +635,11 @@ struct ArtworkBleedPageBackground: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                // A transparent canvas prevents a separate system/black
-                // background layer from appearing between artwork states.
-                Color.clear
+                // The page background is appearance-aware. The previous
+                // implementation always started with black and then added
+                // dark artwork veils, which made Light Mode look like a
+                // dimmed Dark Mode screen.
+                Color(uiColor: .systemBackground)
 
                 if bleedingEffect {
                     ZStack {
@@ -636,9 +651,10 @@ struct ArtworkBleedPageBackground: View {
                                 .opacity(artworkStore.incomingOpacity)
                         }
 
-                        // One constant overlay above both artwork layers.
-                        // It is not animated or tied to either image opacity.
+                        // One persistent veil above the complete artwork
+                        // crossfade. It never participates in image animation.
                         Color.black.opacity(0.40)
+                            .allowsHitTesting(false)
                     }
 
 

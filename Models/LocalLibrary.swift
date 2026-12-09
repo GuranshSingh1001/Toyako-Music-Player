@@ -125,15 +125,10 @@ class LocalLibrary:
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
         let checksums = cachedChecksums
-        let unifiedCache = ToyakoUnifiedCache.load()
         let savedPlayback = ToyakoUnifiedCache.loadPlaybackState()
-            ?? unifiedCache?.playbackState
-        // Recently Played entries must participate in moved-file recovery too.
-        // Otherwise their cached URLs remain stale even when playlist URLs are
-        // successfully remapped to the recovered track identity.
+            ?? ToyakoUnifiedCache.load()?.playbackState
         let playbackRecoveryTracks = (savedPlayback?.queue ?? [])
             + (savedPlayback?.originalQueue ?? [])
-            + (unifiedCache?.recentlyPlayed ?? [])
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
         }
