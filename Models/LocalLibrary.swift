@@ -158,6 +158,34 @@ class LocalLibrary:
                         scan.tracks.map { ($0.id, $0.url.standardizedFileURL) },
                         uniquingKeysWith: { _, newest in newest }
                     )
+
+                    // Move the checksum record along with a recovered track.
+                    // Otherwise a second move from the new location cannot be
+                    // matched on the next scan.
+                    var checksumMoves: [(oldPath: String, newPath: String)] = []
+                    for oldTrack in cachedTracks {
+                        let oldPath = oldTrack.url.standardizedFileURL.path
+                        guard let newURL = newURLByID[oldTrack.id] else { continue }
+                        let newPath = newURL.standardizedFileURL.path
+                        guard oldPath != newPath,
+                              let record = self.cachedChecksums.removeValue(forKey: oldPath) else {
+                            continue
+                        }
+                        self.cachedChecksums[newPath] = record
+                        checksumMoves.append((oldPath, newPath))
+                    }
+                    if !checksumMoves.isEmpty {
+                        ToyakoUnifiedCache.update { cache in
+                            var values = cache.checksums ?? [:]
+                            for move in checksumMoves {
+                                if let record = values.removeValue(forKey: move.oldPath) {
+                                    values[move.newPath] = record
+                                }
+                            }
+                            cache.checksums = values
+                        }
+                    }
+
                     var playlistsChanged = false
                     for playlistIndex in self.playlists.indices {
                         let remapped = self.playlists[playlistIndex].trackURLs.map { oldURL in
@@ -282,19 +310,27 @@ class LocalLibrary:
             let oldPath = track.url.standardizedFileURL.path
             return !currentPaths.contains(oldPath) && cachedChecksums[oldPath] != nil
         }
-        let candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
+        // A checksum match is one-to-one: identical audio files must not all
+        // inherit the same cached track identity.
+        var candidatesBySize = Dictionary(grouping: checksumCandidates, by: { track in
             let record = cachedChecksums[track.url.standardizedFileURL.path] ?? ""
             return UInt64(record.split(separator: ":", maxSplits: 1).first ?? "0") ?? 0
         })
         for file in files where cachedTrackByCurrentPath[file.url.standardizedFileURL.path] == nil {
-            guard let candidates = candidatesBySize[file.fingerprint.size], !candidates.isEmpty,
-                  let digest = await Self.sha256(of: file.url),
-                  let match = candidates.first(where: {
-                    let record = cachedChecksums[$0.url.standardizedFileURL.path] ?? ""
-                    return record.split(separator: ":", maxSplits: 1).last.map(String.init) == digest
-                }) else {
+            guard var candidates = candidatesBySize[file.fingerprint.size],
+                  !candidates.isEmpty,
+                  let digest = await Self.sha256(of: file.url) else {
                 continue
             }
+
+            let matchingIndex = candidates.firstIndex { candidate in
+                let record = cachedChecksums[candidate.url.standardizedFileURL.path] ?? ""
+                return record.split(separator: ":", maxSplits: 1).last.map(String.init) == digest
+            }
+            guard let matchingIndex else { continue }
+
+            let match = candidates.remove(at: matchingIndex)
+            candidatesBySize[file.fingerprint.size] = candidates
             cachedTrackByCurrentPath[file.url.standardizedFileURL.path] = match
         }
 
@@ -333,11 +369,35 @@ class LocalLibrary:
 
             if let cached = cachedTrackByCurrentPath[path],
                !needsParserMigration,
-               cachedFingerprints[path] == file.fingerprint,
                !cached.title.isEmpty,
                cached.artist != "Unknown Artist",
                cached.album != "Unknown Album",
-               cached.duration > 0 {
+               cached.duration > 0,
+               cached.url.standardizedFileURL.path != path {
+
+                // The checksum proves this is the same audio file at a new
+                // location. Preserve its identity and metadata instead of
+                // opening AVAsset and reparsing the entire file again.
+                result.append(
+                    LocalTrack(
+                        id: cached.id,
+                        url: file.url,
+                        title: cached.title,
+                        artist: cached.artist,
+                        album: cached.album,
+                        genre: cached.genre,
+                        duration: cached.duration,
+                        artworkData: cached.artworkData
+                    )
+                )
+
+            } else if let cached = cachedTrackByCurrentPath[path],
+                      !needsParserMigration,
+                      cachedFingerprints[path] == file.fingerprint,
+                      !cached.title.isEmpty,
+                      cached.artist != "Unknown Artist",
+                      cached.album != "Unknown Album",
+                      cached.duration > 0 {
 
                 result.append(cached)
 
