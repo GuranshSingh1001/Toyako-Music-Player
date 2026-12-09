@@ -595,7 +595,7 @@ private final class ArtworkBleedPageBackgroundStore: ObservableObject {
             incomingOpacity = 1
         }
 
-        try? await Task.sleep(for: .milliseconds(1200))
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
         guard id == transitionID else { return }
         previousImage = nil
     }
