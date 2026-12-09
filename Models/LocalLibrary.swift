@@ -527,9 +527,10 @@ class LocalLibrary:
                     completed += 1
                 }
 
+                let currentCompleted = completed
                 await MainActor.run {
                     guard let self else { return }
-                    self.checksumCompletedCount = completed
+                    self.checksumCompletedCount = currentCompleted
                 }
             }
 
