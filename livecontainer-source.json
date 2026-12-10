@@ -14,9 +14,9 @@
       "versions": [
         {
           "version": "2.2.2",
-          "date": "2026-12-10T21:42:22Z",
+          "date": "2026-12-10T22:06:07Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
-          "size": 2009117,
+          "size": 2010338,
           "localizedDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.1...v2.2.2\r\n\r\n- **Improved Portrait Mode Stability:** Now Lyrics, Play/Pause and Next/Previous Animation work smoothly."
         },
         {
@@ -43,10 +43,10 @@
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "version": "2.2.2",
-      "versionDate": "2026-12-10T21:42:22Z",
+      "versionDate": "2026-12-10T22:06:07Z",
       "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.1...v2.2.2\r\n\r\n- **Improved Portrait Mode Stability:** Now Lyrics, Play/Pause and Next/Previous Animation work smoothly.",
       "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
-      "size": 2009117
+      "size": 2010338
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
