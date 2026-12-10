@@ -13,6 +13,13 @@
       "localizedDescription": "Your music. Your device. No internet required. Toyako is an iOS music player designed for your local music library.",
       "versions": [
         {
+          "version": "2.2.2",
+          "date": "2026-12-10T21:42:22Z",
+          "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
+          "size": 2009117,
+          "localizedDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.1...v2.2.2\r\n\r\n- **Improved Portrait Mode Stability:** Now Lyrics, Play/Pause and Next/Previous Animation work smoothly."
+        },
+        {
           "version": "2.2.1",
           "date": "2026-12-09T12:52:02Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.1/Toyako.ipa",
@@ -35,11 +42,11 @@
         }
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-      "version": "2.2.1",
-      "versionDate": "2026-12-09T12:52:02Z",
-      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.0...v2.2.1\r\n\r\n## Changes\r\n* **Persistent Sort:** Fixed an issue where the selected sort option wasn’t being saved. Added ascending and descending order switching for sorting.\r\n* **Background Transitions:** Added smoother album artwork background transitions.\r\n* **Smart Song Recovery:** Added checksum-based file matching so moving songs between folders no longer removes them from their playlists. Songs retain their identity even after being moved. (Slow at first boot)\r\n* **Faster Startup Time** (Slow at first boot).",
-      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.1/Toyako.ipa",
-      "size": 2009519
+      "version": "2.2.2",
+      "versionDate": "2026-12-10T21:42:22Z",
+      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.1...v2.2.2\r\n\r\n- **Improved Portrait Mode Stability:** Now Lyrics, Play/Pause and Next/Previous Animation work smoothly.",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
+      "size": 2009117
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
