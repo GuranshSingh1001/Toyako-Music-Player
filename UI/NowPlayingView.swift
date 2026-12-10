@@ -208,7 +208,10 @@ struct NowPlayingView: View {
                 maxHeight: artworkSize
             )
             .contentShape(Rectangle())
-            .gesture(dismissGesture(height: geometry.size.height))
+            // The artwork/lyrics surface should dismiss only on an intentional
+            // downward drag. Keep the recognizer from competing with taps on
+            // the playback controls in the compact portrait layout.
+            .simultaneousGesture(dismissGesture(height: geometry.size.height))
 
             trackInformation
                 .padding(.top, 20)
@@ -610,9 +613,13 @@ struct NowPlayingView: View {
                 .foregroundStyle(.primary)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.snappy(duration: 0.14), value: audioManager.isPlaying)
-                .frame(width: 50, height: 50)
+                .frame(width: 56, height: 56)
+                .frame(width: 64, height: 64)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(audioManager.isPlaying ? "Pause" : "Play")
+        .accessibilityAddTraits(.isButton)
     }
 
     private var nextButton: some View {
