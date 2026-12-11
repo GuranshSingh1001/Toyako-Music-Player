@@ -137,7 +137,6 @@ struct SettingsView: View {
                         }
                     }
                 }
-
                 Section("Now Playing") {
                     Toggle("Show Audio Quality", isOn: $showAudioInfo)
                         .tint(.green)
@@ -178,6 +177,11 @@ struct SettingsView: View {
                     if remoteServer.isRunning, let address = remoteServer.address, remoteServer.port > 0 {
                         LabeledContent("Web Remote", value: "http://\(address):\(remoteServer.port)")
                             .textSelection(.enabled)
+                        LabeledContent("TV Display", value: "http://\(address):\(remoteServer.port)/tv")
+                            .textSelection(.enabled)
+                        Text("Open the TV Display address in a browser on your TV. Keep the iPad and TV on the same Wi-Fi network, then select AirPlay from Now Playing to send audio.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
 
                     } else if let error = remoteServer.lastError {
                         Text("Remote server error: \(error)")

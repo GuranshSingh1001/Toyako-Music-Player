@@ -169,6 +169,8 @@ final class RemoteServer: ObservableObject {
         switch (method, path) {
         case ("GET", "/"):
             send(connection, status: 200, contentType: "text/html; charset=utf-8", body: Self.html)
+        case ("GET", "/tv"):
+            send(connection, status: 200, contentType: "text/html; charset=utf-8", body: RemoteTVDisplay.html)
         case ("GET", "/manifest.json"):
             send(connection, status: 200, contentType: "application/manifest+json; charset=utf-8", body: Self.manifest)
         case ("GET", "/sw.js"):
@@ -237,8 +239,7 @@ final class RemoteServer: ObservableObject {
                 if let value = object["value"] as? Double {
                     // The Now Playing slider controls the iPad's actual output
                     // volume, not AVPlayer's per-player attenuation. Forward
-                    // the request to the same MPVolumeView bridge used by the
-                    // native Now Playing screen.
+                    // the request to the same MPVolumeView bridge used by the                    // native Now Playing screen.
                     NotificationCenter.default.post(
                         name: .toyakoRemoteSystemVolume,
                         object: nil,
@@ -477,8 +478,7 @@ body{position:relative;min-height:100vh;min-height:100svh;min-height:100dvh}
 .control{border:0;background:transparent;color:white;display:grid;place-items:center;padding:8px;cursor:pointer;opacity:.96;flex:0 0 auto}
 .control.dim{color:rgba(255,255,255,.35)}
 .control svg{width:clamp(22px,2.4vw,27px);height:clamp(22px,2.4vw,27px);fill:currentColor;stroke:none}
-.control.play{width:clamp(46px,4.8vw,58px);height:clamp(46px,4.8vw,58px);padding:0}
-.control.play svg{width:clamp(34px,3.8vw,43px);height:clamp(34px,3.8vw,43px)}
+.control.play{width:clamp(46px,4.8vw,58px);height:clamp(46px,4.8vw,58px);padding:0}.control.play svg{width:clamp(34px,3.8vw,43px);height:clamp(34px,3.8vw,43px)}
 .control:active{transform:scale(.91)}
 .volume{width:100%;display:flex;align-items:center;gap:12px;margin-top:clamp(8px,1.8vh,18px)}
 .volume svg{width:21px;height:21px;fill:white;opacity:.9;flex:0 0 auto}

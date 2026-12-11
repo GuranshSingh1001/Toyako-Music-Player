@@ -92,3 +92,19 @@ The design system centralizes:
 - Shared card/surface and section-header components
 
 Screens should use these shared values and components instead of introducing new ad-hoc visual constants. This keeps Home, Tracks, Albums, Artists, Playlists, Queue, Settings, and shared playback surfaces visually coherent while still allowing immersive Now Playing-specific presentation where appropriate.
+
+
+## AirPlay Audio & Toyako TV Display
+
+Toyako includes a native iOS AirPlay route picker for sending audio to a compatible AirPlay receiver without mirroring the iPad display.
+
+For a dedicated artwork-and-lyrics screen, Toyako also serves a TV companion page from its existing local-network remote:
+
+1. Enable **Remote Control** in Toyako Settings on the iPad.
+2. Connect the iPad and the TV to the same Wi-Fi network.
+3. Open the TV's web browser and visit the LAN address shown in Toyako Settings, followed by `/tv` (for example, `http://192.168.1.20:6767/tv`).
+4. Choose the AirPlay audio output from Toyako on the iPad.
+
+The TV page shows album artwork, track metadata, playback progress, and synchronized lyrics. Word/phrase highlighting is shown when the loaded lyric source contains word-level timing; ordinary LRC lyrics follow the active-line timing available in the file. The iPad remains the playback source and remote-control authority; the TV page is a display companion, not a standalone music receiver. This is not screen mirroring.
+
+A TV must have a browser capable of opening local-network pages. Apple TV does not provide a general Safari browser, so this web companion does not by itself install a native tvOS app or create a Spotify Connect-style independent receiver.

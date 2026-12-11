@@ -82,7 +82,7 @@ struct OfflineMusicApp: App {
                         // The .playback audio session keeps the app eligible to
                         // continue running while music is playing in the background.
                         let session = AVAudioSession.sharedInstance()
-                        try? session.setCategory(.playback, mode: .default, options: [])
+                        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
                         try? session.setActive(true)
                     }
                 }
