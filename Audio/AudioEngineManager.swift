@@ -2102,9 +2102,9 @@ class AudioEngineManager: ObservableObject {
                 Self.makeNowPlayingArtwork(image)
         }
 
-        MPNowPlayingInfoCenter
-            .default()
-            .nowPlayingInfo = info
+        let nowPlayingCenter = MPNowPlayingInfoCenter.default()
+        nowPlayingCenter.nowPlayingInfo = info
+        syncNowPlayingPlaybackState(using: nowPlayingCenter)
 
         // Most tracks arrive with artworkData == nil by design. Pull the same
         // shared artwork cache used by the UI, without touching currentTrack or
@@ -2207,10 +2207,18 @@ class AudioEngineManager: ObservableObject {
         }
 
 
-        MPNowPlayingInfoCenter
-            .default()
-            .nowPlayingInfo =
-            info
+        let nowPlayingCenter = MPNowPlayingInfoCenter.default()
+        nowPlayingCenter.nowPlayingInfo = info
+        syncNowPlayingPlaybackState(using: nowPlayingCenter)
+    }
+
+    /// Publish the transport state explicitly alongside the Now Playing
+    /// metadata. This keeps the system's playback state aligned with Toyako
+    /// when the output is routed to an AirPlay receiver.
+    private func syncNowPlayingPlaybackState(
+        using center: MPNowPlayingInfoCenter = .default()
+    ) {
+        center.playbackState = isPlaying ? .playing : .paused
     }
 
 
