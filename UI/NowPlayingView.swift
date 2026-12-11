@@ -201,22 +201,18 @@ struct NowPlayingView: View {
                         .frame(width: artworkSize, height: artworkSize)
                 }
             }
-            // Keep only the selected surface in the hierarchy. This avoids
-            // updating hidden lyrics/queue views without suppressing animations
-            // inside the visible surface (notably lyric scrolling and artwork).
-            .frame(
-                maxWidth: .infinity,
-                minHeight: artworkSize,
-                maxHeight: artworkSize
-            )
+            // Let the active surface use the available space above the track
+            // row. Lyrics and queue stay scrollable while track info and
+            // playback controls remain grouped together below.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             // The artwork/lyrics surface should dismiss only on an intentional
             // downward drag. Keep the recognizer from competing with taps on
             // the playback controls in the compact portrait layout.
             .simultaneousGesture(dismissGesture(height: geometry.size.height))
 
-            trackInformation(showsArtworkThumbnail: showLyrics)
-                .padding(.top, showLyrics ? 14 : 20)
+            trackInformation(showsArtworkThumbnail: showLyrics || showQueue)
+                .padding(.top, (showLyrics || showQueue) ? 14 : 20)
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -229,11 +225,6 @@ struct NowPlayingView: View {
                 audioManager.seek(to: progress * duration)
             }
             .padding(.top, 8)
-
-            // Push the entire control group to the bottom. This is the key
-            // change: no large empty region remains between volume and actions,
-            // while the artwork expands into the space above it.
-            Spacer(minLength: 12)
 
             playbackControls(compact: true)
                 .frame(maxWidth: .infinity)
