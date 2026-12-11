@@ -193,6 +193,8 @@ struct NowPlayingView: View {
                 if showQueue {
                     QueueView(embedded: true, preloadedArtwork: queueArtworkCache)
                 } else if showLyrics {
+                    // Keep lyrics as the main surface while the album artwork
+                    // moves into the compact track-information row below.
                     lyricsPane(compact: true)
                 } else {
                     artwork(maxHeight: artworkSize)
@@ -213,8 +215,8 @@ struct NowPlayingView: View {
             // the playback controls in the compact portrait layout.
             .simultaneousGesture(dismissGesture(height: geometry.size.height))
 
-            trackInformation
-                .padding(.top, 20)
+            trackInformation(showsArtworkThumbnail: showLyrics)
+                .padding(.top, showLyrics ? 14 : 20)
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -443,7 +445,7 @@ struct NowPlayingView: View {
             Spacer(minLength: 4)
 
             artwork(maxHeight: maxHeight)
-            trackInformation
+            trackInformation(showsArtworkThumbnail: false)
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -501,28 +503,43 @@ struct NowPlayingView: View {
 
     // MARK: - Track Information
 
-    private var trackInformation: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(audioManager.currentTrack?.title ?? "Unknown Title")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-
-            Text(audioManager.currentTrack?.artist ?? "Unknown Artist")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.primary.opacity(0.68))
-                .lineLimit(1)
-
-            if showAudioInfo, let audioFormatInfo {
-                Text(audioFormatInfo.displayString)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.primary.opacity(0.45))
-                    .lineLimit(1)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+    private func trackInformation(showsArtworkThumbnail: Bool) -> some View {
+        HStack(spacing: 12) {
+            if showsArtworkThumbnail, let track = audioManager.currentTrack {
+                LazyArtwork(
+                    url: track.url,
+                    size: 58,
+                    cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius
+                )
+                .frame(width: 58, height: 58)
+                .accessibilityHidden(true)
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
             }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(audioManager.currentTrack?.title ?? "Unknown Title")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(audioManager.currentTrack?.artist ?? "Unknown Artist")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.68))
+                    .lineLimit(1)
+
+                if showAudioInfo, let audioFormatInfo {
+                    Text(audioFormatInfo.displayString)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(.primary.opacity(0.45))
+                        .lineLimit(1)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.22), value: audioManager.currentTrack?.id)
+        .animation(.easeInOut(duration: 0.18), value: showsArtworkThumbnail)
     }
 
     // MARK: - Playback Controls
