@@ -1954,6 +1954,9 @@ class AudioEngineManager: ObservableObject {
 
             if type == .began {
 
+                // The system may deactivate the session during an interruption.
+                self.audioSessionNeedsActivation = true
+
                 // iPadOS can report an interruption while the app is being
                 // suspended by the cover/lock transition. Treat that as a
                 // lifecycle event, not as an audio takeover: otherwise the
@@ -2019,18 +2022,32 @@ class AudioEngineManager: ObservableObject {
 
     // MARK: - Audio Session
 
+    // Pausing does not deactivate the audio session. Keep it ready so a normal
+    // Play/Pause tap does not make a synchronous trip through AVAudioSession.
+    // Re-activation is reserved for interruptions and system suspension.
+    private var audioSessionCategoryConfigured = false
+    private var audioSessionNeedsActivation = true
+
     @discardableResult
     private func activateAudioSessionForPlayback() -> Bool {
         let session = AVAudioSession.sharedInstance()
 
         do {
-            // Keep the session configured for media playback. Re-setting the
-            // category is intentional: after a Smart Folio interruption or
-            // suspension the system can leave the session inactive.
-            try session.setCategory(.playback, mode: .default, options: [])
+            if !audioSessionCategoryConfigured {
+                try session.setCategory(.playback, mode: .default, options: [])
+                audioSessionCategoryConfigured = true
+            }
+
+            guard audioSessionNeedsActivation else {
+                return true
+            }
+
             try session.setActive(true)
+            audioSessionNeedsActivation = false
             return true
         } catch {
+            // Leave activation pending so the next explicit Play can retry.
+            audioSessionNeedsActivation = true
             return false
         }
     }
