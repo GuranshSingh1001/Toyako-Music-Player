@@ -2034,7 +2034,7 @@ class AudioEngineManager: ObservableObject {
 
         do {
             if !audioSessionCategoryConfigured {
-                try session.setCategory(.playback, mode: .default, options: [])
+                try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
                 audioSessionCategoryConfigured = true
             }
 
