@@ -602,24 +602,13 @@ struct NowPlayingView: View {
     }
 
     private var playPauseButton: some View {
-        Button {
-            // Keep the action synchronous and the icon transition lightweight.
-            // The previous delayed press-state + spring + symbol replacement
-            // stacked multiple animations and made rapid taps feel flickery.
-            audioManager.togglePlayPause()
-        } label: {
-            Image(systemName: audioManager.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 38, weight: .medium))
-                .foregroundStyle(.primary)
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.snappy(duration: 0.14), value: audioManager.isPlaying)
-                .frame(width: 56, height: 56)
-                .frame(width: 64, height: 64)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(audioManager.isPlaying ? "Pause" : "Play")
-        .accessibilityAddTraits(.isButton)
+        PlaybackToggleButton(
+            isPlaying: audioManager.isPlaying,
+            iconSize: 38,
+            width: 64,
+            height: 64,
+            action: audioManager.togglePlayPause
+        )
     }
 
     private var nextButton: some View {
