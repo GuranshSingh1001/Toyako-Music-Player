@@ -43,17 +43,13 @@ struct MiniPlayerView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    audioManager.togglePlayPause()
-                } label: {
-                    Image(systemName: audioManager.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .contentTransition(.symbolEffect(.replace))
-                        .animation(.snappy(duration: 0.14), value: audioManager.isPlaying)
-                        .frame(width: 38, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                PlaybackToggleButton(
+                    isPlaying: audioManager.isPlaying,
+                    iconSize: 18,
+                    width: 38,
+                    height: 44,
+                    action: audioManager.togglePlayPause
+                )
 
                 Button {
                     audioManager.forward()
@@ -120,3 +116,28 @@ private struct MiniPlayerProgressBar: View {
     }
 }
 
+
+
+// Shared Play/Pause control: one state transition and accessibility contract
+// across the compact player and the full Now Playing screen.
+struct PlaybackToggleButton: View {
+    let isPlaying: Bool
+    let iconSize: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: iconSize, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.snappy(duration: 0.14), value: isPlaying)
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+        .accessibilityAddTraits(.isButton)
+    }
+}
