@@ -13,8 +13,13 @@ struct NowPlayingView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var previousPressed = false
     @State private var nextPressed = false
-    @State private var showQueue = false
-    @State private var showLyrics = false
+    private enum PlayerSurface {
+        case artwork
+        case lyrics
+        case queue
+    }
+
+    @State private var activeSurface: PlayerSurface = .artwork
     @State private var showLyricsSourcePicker = false
     @State private var isPreparingQueue = false
     @State private var queueArtworkCache: [URL: Data] = [:]
@@ -64,7 +69,7 @@ struct NowPlayingView: View {
                             .gesture(dismissGesture(height: geometry.size.height))
 
                         Group {
-                            if showQueue {
+                            if activeSurface == .queue {
                                 QueueView(embedded: true, preloadedArtwork: queueArtworkCache)
                             } else {
                                 lyricsPane(compact: false)
@@ -101,20 +106,20 @@ struct NowPlayingView: View {
                         }
 
                         Button {
-                            if showQueue {
-                                showQueue = false
+                            if activeSurface == .queue {
+                                activeSurface = .lyrics
                             } else {
                                 presentQueueAfterPreloadingArtwork()
                             }
                         } label: {
-                            Image(systemName: showQueue ? "quote.bubble" : "list.bullet")
+                            Image(systemName: activeSurface == .queue ? "quote.bubble" : "list.bullet")
                                 .font(.system(size: 19, weight: .semibold))
                                 .foregroundStyle(.primary.opacity(0.9))
                                 .frame(width: 52, height: 52)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(showQueue ? "Show lyrics" : "Show queue")
+                        .accessibilityLabel(activeSurface == .queue ? "Show lyrics" : "Show queue")
                     }
                     .padding(.trailing, 10)
                     .padding(.top, 8)
@@ -190,9 +195,9 @@ struct NowPlayingView: View {
 
         return VStack(spacing: 0) {
             Group {
-                if showQueue {
+                if activeSurface == .queue {
                     QueueView(embedded: true, preloadedArtwork: queueArtworkCache)
-                } else if showLyrics {
+                } else if activeSurface == .lyrics {
                     // Keep lyrics as the main surface while the album artwork
                     // moves into the compact track-information row below.
                     lyricsPane(compact: true)
@@ -211,8 +216,8 @@ struct NowPlayingView: View {
             // the playback controls in the compact portrait layout.
             .simultaneousGesture(dismissGesture(height: geometry.size.height))
 
-            trackInformation(showsArtworkThumbnail: showLyrics || showQueue)
-                .padding(.top, (showLyrics || showQueue) ? 14 : 20)
+            trackInformation(showsArtworkThumbnail: activeSurface != .artwork)
+                .padding(.top, activeSurface != .artwork ? 14 : 20)
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -244,57 +249,50 @@ struct NowPlayingView: View {
     private var compactBottomActions: some View {
         HStack(spacing: 16) {
             Button {
-                if showLyrics {
-                    showLyrics = false
-                } else {
-                    showLyrics = true
-                    showQueue = false
-                }
+                activeSurface = activeSurface == .lyrics ? .artwork : .lyrics
             } label: {
-                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                Image(systemName: activeSurface == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(showLyrics ? Color.black : Color.primary.opacity(0.9))
+                    .foregroundStyle(activeSurface == .lyrics ? Color.black : Color.primary.opacity(0.9))
                     .frame(width: 48, height: 48)
                     .background {
                         Circle()
-                            .fill(showLyrics ? ToyakoDesign.Color.accent : Color.clear)
+                            .fill(activeSurface == .lyrics ? ToyakoDesign.Color.accent : Color.clear)
                     }
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(showLyrics ? "Hide lyrics and show artwork" : "Show lyrics")
-            .accessibilityAddTraits(showLyrics ? .isSelected : [])
+            .accessibilityLabel(activeSurface == .lyrics ? "Hide lyrics and show artwork" : "Show lyrics")
+            .accessibilityAddTraits(activeSurface == .lyrics ? .isSelected : [])
 
             Button {
-                if showQueue {
-                    showQueue = false
+                if activeSurface == .queue {
+                    activeSurface = .artwork
                 } else {
-                    showLyrics = false
                     presentQueueAfterPreloadingArtwork()
                 }
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(showQueue ? Color.black : Color.primary.opacity(0.9))
+                    .foregroundStyle(activeSurface == .queue ? Color.black : Color.primary.opacity(0.9))
                     .frame(width: 48, height: 48)
                     .background {
                         Circle()
-                            .fill(showQueue ? ToyakoDesign.Color.accent : Color.clear)
+                            .fill(activeSurface == .queue ? ToyakoDesign.Color.accent : Color.clear)
                     }
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(isPreparingQueue)
             .opacity(isPreparingQueue ? 0.65 : 1)
-            .accessibilityLabel(showQueue ? "Hide queue and show artwork" : "Show queue")
-            .accessibilityAddTraits(showQueue ? .isSelected : [])
+            .accessibilityLabel(activeSurface == .queue ? "Hide queue and show artwork" : "Show queue")
+            .accessibilityAddTraits(activeSurface == .queue ? .isSelected : [])
 
             if audioManager.lyricsSources.count > 1 {
                 lyricsSourceButton(size: 48, opensAbove: true)
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: showLyrics)
-        .animation(.easeInOut(duration: 0.18), value: showQueue)
+        .animation(.easeInOut(duration: 0.18), value: activeSurface)
     }
 
     private func presentQueueAfterPreloadingArtwork() {
@@ -322,8 +320,10 @@ struct NowPlayingView: View {
             // Cache is ready before QueueView enters the hierarchy, so its
             // visible rows receive image bytes on their first render.
             queueArtworkCache = loaded
-            showLyrics = false
-            showQueue = true
+            // Commit one state change only after the queue artwork cache is ready.
+            // The current surface stays visible during loading, so switching from
+            // Lyrics never falls through to Artwork for an intermediate frame.
+            activeSurface = .queue
             isPreparingQueue = false
         }
     }
