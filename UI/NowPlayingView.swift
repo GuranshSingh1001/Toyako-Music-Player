@@ -251,59 +251,63 @@ struct NowPlayingView: View {
     }
 
     private var compactBottomActions: some View {
-        HStack(spacing: 24) {
-            if showQueue || showLyrics {
-                Button {
-                    showQueue = false
+        HStack(spacing: 16) {
+            Button {
+                if showLyrics {
                     showLyrics = false
-                } label: {
-                    Image(systemName: "photo")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .frame(width: 48, height: 48)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show artwork")
-            }
-
-            if !showQueue {
-                Button {
-                    presentQueueAfterPreloadingArtwork()
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .frame(width: 48, height: 48)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show queue")
-            }
-
-            if !showLyrics {
-                Button {
+                } else {
                     showLyrics = true
                     showQueue = false
-                } label: {
-                    Image(systemName: "quote.bubble")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .frame(width: 48, height: 48)
-                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show lyrics")
+            } label: {
+                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(showLyrics ? Color.black : Color.primary.opacity(0.9))
+                    .frame(width: 48, height: 48)
+                    .background {
+                        Circle()
+                            .fill(showLyrics ? ToyakoDesign.Color.accent : Color.clear)
+                    }
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showLyrics ? "Hide lyrics and show artwork" : "Show lyrics")
+            .accessibilityAddTraits(showLyrics ? .isSelected : [])
+
+            Button {
+                if showQueue {
+                    showQueue = false
+                } else {
+                    showLyrics = false
+                    presentQueueAfterPreloadingArtwork()
+                }
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(showQueue ? Color.black : Color.primary.opacity(0.9))
+                    .frame(width: 48, height: 48)
+                    .background {
+                        Circle()
+                            .fill(showQueue ? ToyakoDesign.Color.accent : Color.clear)
+                    }
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isPreparingQueue)
+            .opacity(isPreparingQueue ? 0.65 : 1)
+            .accessibilityLabel(showQueue ? "Hide queue and show artwork" : "Show queue")
+            .accessibilityAddTraits(showQueue ? .isSelected : [])
 
             if audioManager.lyricsSources.count > 1 {
                 lyricsSourceButton(size: 48, opensAbove: true)
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: showLyrics)
+        .animation(.easeInOut(duration: 0.18), value: showQueue)
     }
 
     private func presentQueueAfterPreloadingArtwork() {
-        guard !isPreparingQueue, !showQueue else { return }
+        guard !isPreparingQueue else { return }
         isPreparingQueue = true
 
         Task { @MainActor in
