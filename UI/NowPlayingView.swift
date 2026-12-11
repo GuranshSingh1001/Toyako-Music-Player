@@ -652,11 +652,17 @@ struct NowPlayingView: View {
         }
     }
 
-    // MARK: - System Volume
+    // MARK: - System Volume and AirPlay
 
     private var systemVolumeSlider: some View {
-        SystemVolumeSlider(value: $systemVolume)
-            .frame(height: 24)
+        HStack(spacing: 14) {
+            SystemVolumeSlider(value: $systemVolume)
+                .frame(height: 24)
+
+            AirPlayRoutePicker()
+                .frame(width: 32, height: 32)
+                .accessibilityLabel("Choose AirPlay output")
+        }
     }
 
 // MARK: - Lyrics
