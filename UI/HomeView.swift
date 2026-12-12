@@ -22,7 +22,7 @@ struct HomeView: View {
     @AppStorage(ToyakoPreferences.libraryArtworkSizeKey) private var libraryArtworkSize = 180.0
 
     private var displayedArtworkSize: CGFloat {
-        let preferredSize = CGFloat(libraryArtworkSize)
+        let preferredSize = displayedArtworkSize
         return horizontalSizeClass == .compact ? min(preferredSize, 132) : preferredSize
     }
 
@@ -231,9 +231,9 @@ struct HomeView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             LazyArtwork(
                                 url: library.artworkURL(for: track),
-                                size: CGFloat(libraryArtworkSize)
+                                size: displayedArtworkSize
                             )
-                            .frame(width: CGFloat(libraryArtworkSize), height: CGFloat(libraryArtworkSize))
+                            .frame(width: displayedArtworkSize, height: displayedArtworkSize)
                             .toyakoArtwork()
                             Text(track.title)
                                 .font(.subheadline.weight(.semibold))
@@ -244,7 +244,7 @@ struct HomeView: View {
                                 .lineLimit(1)
                         }
                         .padding(12)
-                        .frame(width: CGFloat(libraryArtworkSize) + 24, alignment: .topLeading)
+                        .frame(width: displayedArtworkSize + 24, alignment: .topLeading)
                         .toyakoCard(cornerRadius: ToyakoDesign.Metrics.cardRadius)
                         
                     }
@@ -268,7 +268,7 @@ struct HomeView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             LazyAlbumArtwork(url: album.artworkURL)
-                                .frame(width: CGFloat(libraryArtworkSize), height: CGFloat(libraryArtworkSize))
+                                .frame(width: displayedArtworkSize, height: displayedArtworkSize)
                                 .toyakoArtwork()
                             Text(album.name)
                                 .font(.subheadline.weight(.semibold))
@@ -279,7 +279,7 @@ struct HomeView: View {
                                 .lineLimit(1)
                         }
                         .padding(12)
-                        .frame(width: CGFloat(libraryArtworkSize) + 24, alignment: .topLeading)
+                        .frame(width: displayedArtworkSize + 24, alignment: .topLeading)
                         .toyakoCard(cornerRadius: ToyakoDesign.Metrics.cardRadius)
                         
                     }
@@ -362,7 +362,7 @@ struct HomeView: View {
                                 tracks: playlistTracks,
                                 playlistName: playlist.name
                             )
-                            .frame(width: CGFloat(libraryArtworkSize), height: CGFloat(libraryArtworkSize))
+                            .frame(width: displayedArtworkSize, height: displayedArtworkSize)
                             .toyakoArtwork()
 
                             Text(playlist.name)
@@ -374,7 +374,7 @@ struct HomeView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(12)
-                        .frame(width: CGFloat(libraryArtworkSize) + 24, alignment: .topLeading)
+                        .frame(width: displayedArtworkSize + 24, alignment: .topLeading)
                         .toyakoCard(cornerRadius: ToyakoDesign.Metrics.cardRadius)
                         
                     }
