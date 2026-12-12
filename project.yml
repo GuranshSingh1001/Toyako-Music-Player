@@ -24,6 +24,9 @@ targets:
       - path: App/Assets.xcassets
 
     settings:
+      # Explicitly mark the app target as universal so iOS launches the native
+      # iPhone interface instead of the iPad compatibility/letterboxed mode.
+      TARGETED_DEVICE_FAMILY: "1,2"
       GENERATE_INFOPLIST_FILE: "NO"
 
       INFOPLIST_FILE: App/Info.plist
