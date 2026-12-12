@@ -12,6 +12,7 @@ enum LibraryCategory: Hashable {
 
 
 struct ContentView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var audioManager: AudioEngineManager
 
@@ -54,7 +55,14 @@ struct ContentView: View {
         showQueue = false
 
     var body: some View {
-        commandHandlingContent
+        ZStack {
+            Color(uiColor: .systemBackground)
+                .ignoresSafeArea()
+
+            commandHandlingContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var presentedContent: some View {
@@ -273,6 +281,20 @@ struct ContentView: View {
     }
 
     private var mainTabView: some View {
+        Group {
+            if horizontalSizeClass == .compact {
+                phoneTabView
+                    .tabViewStyle(.automatic)
+            } else {
+                phoneTabView
+                    .tabViewStyle(.sidebarAdaptable)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .tint(ToyakoDesign.Color.accent)
+    }
+
+    private var phoneTabView: some View {
         TabView(selection: $selectedCategory) {
             Tab("Home", systemImage: "house", value: LibraryCategory.home) {
                 tabDestination { homeContent }
@@ -294,8 +316,6 @@ struct ContentView: View {
                 tabDestination { tabContent(for: .allPlaylists) }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .tint(ToyakoDesign.Color.accent)
     }
 
     @ViewBuilder
