@@ -393,14 +393,31 @@ struct HomeView: View {
 
 
 private struct HomeActionButton: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     let title: String
     let systemImage: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .frame(maxWidth: .infinity)
+            Group {
+                if horizontalSizeClass == .compact {
+                    VStack(spacing: 6) {
+                        Image(systemName: systemImage)
+                            .font(.body.weight(.semibold))
+                        Text(title)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                } else {
+                    Label(title, systemImage: systemImage)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(ToyakoSecondaryButtonStyle())
     }
