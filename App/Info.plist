@@ -16,6 +16,13 @@
     <string>6.0</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <!-- Explicitly declare both device families in the processed app Info.plist.
+         1 = iPhone/iPod touch, 2 = iPad. -->
+    <key>UIDeviceFamily</key>
+    <array>
+        <integer>1</integer>
+        <integer>2</integer>
+    </array>
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
