@@ -22,7 +22,7 @@ struct HomeView: View {
     @AppStorage(ToyakoPreferences.libraryArtworkSizeKey) private var libraryArtworkSize = 180.0
 
     private var displayedArtworkSize: CGFloat {
-        let preferredSize = displayedArtworkSize
+        let preferredSize = CGFloat(libraryArtworkSize)
         return horizontalSizeClass == .compact ? min(preferredSize, 132) : preferredSize
     }
 
