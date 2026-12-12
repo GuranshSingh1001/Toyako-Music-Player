@@ -17,8 +17,14 @@ struct HomeView: View {
     let onTogglePlayPause: () -> Void
     let onShuffleAll: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var recommendationSeed = UInt64.random(in: 1...UInt64.max)
     @AppStorage(ToyakoPreferences.libraryArtworkSizeKey) private var libraryArtworkSize = 180.0
+
+    private var displayedArtworkSize: CGFloat {
+        let preferredSize = displayedArtworkSize
+        return horizontalSizeClass == .compact ? min(preferredSize, 132) : preferredSize
+    }
 
     private let columns = [
         GridItem(.adaptive(minimum: 150), spacing: 16)
