@@ -6,7 +6,8 @@ options:
     iOS: "18.0"
 
 settings:
-  TARGETED_DEVICE_FAMILY: "2"
+  # 1 = iPhone, 2 = iPad. Build one universal iPhone + iPad app.
+  TARGETED_DEVICE_FAMILY: "1,2"
 
 targets:
   Toyako:
