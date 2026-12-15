@@ -184,9 +184,11 @@ struct NowPlayingView: View {
         let horizontalInset: CGFloat = 32
         let availableWidth = max(0, geometry.size.width - horizontalInset * 2)
 
-        // Keep the lower control area anchored to the bottom. The artwork gets
-        // all remaining vertical space instead of being capped at 360pt.
-        let fixedBottomArea: CGFloat = 285
+        // Reserve the complete lower control stack before sizing the artwork.
+        // The previous 285pt estimate was too small on tall portrait iPads:
+        // the artwork could claim space needed by the controls, making the
+        // default artwork surface sit lower than the lyrics surface.
+        let fixedBottomArea: CGFloat = 360
         let topInset: CGFloat = 72
         let artworkSize = min(
             availableWidth,
