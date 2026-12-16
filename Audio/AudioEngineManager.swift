@@ -2046,7 +2046,7 @@ class AudioEngineManager: ObservableObject {
             audioSessionNeedsActivation = false
         } catch {
             audioSessionNeedsActivation = true
-            print("Unable to prepare idle audio session: \\(error)")
+            print("Unable to prepare idle audio session: \(error)")
         }
     }
 
@@ -2064,7 +2064,7 @@ class AudioEngineManager: ObservableObject {
             audioSessionNeedsActivation = false
         } catch {
             audioSessionNeedsActivation = true
-            print("Unable to keep playback session active: \\(error)")
+            print("Unable to keep playback session active: \(error)")
         }
     }
 
