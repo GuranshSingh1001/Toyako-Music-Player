@@ -1957,13 +1957,13 @@ class AudioEngineManager: ObservableObject {
                 // The system may deactivate the session during an interruption.
                 self.audioSessionNeedsActivation = true
 
-                // iPadOS can report an interruption while the app is being
-                // suspended by the cover/lock transition. Treat that as a
-                // lifecycle event, not as an audio takeover: otherwise the
-                // later Bluetooth Play command can be stranded until the
-                // cover is opened again.
+                // iPadOS reports .appWasSuspended when it deactivates the
+                // session during cover/lock transitions. Mark activation as
+                // pending, but do not try to reactivate synchronously from the
+                // interruption callback while the process may be suspended.
+                // The next Bluetooth Play command performs the activation.
                 if reason == .appWasSuspended {
-                    _ = self.activateAudioSessionForPlayback()
+                    self.audioSessionNeedsActivation = true
                     self.updatePlaybackState()
                     return
                 }
