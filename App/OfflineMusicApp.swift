@@ -60,30 +60,32 @@ struct OfflineMusicApp: App {
                 .environmentObject(audioManager.clock)
                 .environmentObject(remoteServer)
                 .onAppear {
-                    // Keep system-volume observation live without taking audio
-                    // focus away from another app. The ambient + mixWithOthers
-                    // session is non-interrupting; Toyako switches to playback
-                    // only when its own player is explicitly started.
-                    if !audioManager.isPlaying {
-                        let session = AVAudioSession.sharedInstance()
-                        do {
-                            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-                            try session.setActive(true)
-                        } catch {
-                            print("Unable to activate non-interrupting volume observation session: \(error)")
-                        }
-                    }
-
+                    // Keep the remote listener attached for the lifetime of the
+                    // app. Pausing playback must not stop the remote-control server.
                     remoteServer.attach(to: audioManager)
                     remoteServer.autoStartIfEnabled()
+
+                    // Configure a non-interrupting session while idle. Once the
+                    // user starts playback, AudioEngineManager switches to the
+                    // .playback category and deliberately leaves it active when
+                    // paused so a headset Play command can resume without first
+                    // waking the display or opening the Smart Folio.
+                    if !audioManager.hasStartedPlaybackSession {
+                        audioManager.prepareIdleAudioSession()
+                    }
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background && audioManager.isPlaying {
-                        // The .playback audio session keeps the app eligible to
-                        // continue running while music is playing in the background.
-                        let session = AVAudioSession.sharedInstance()
-                        try? session.setCategory(.playback, mode: .default, options: [])
-                        try? session.setActive(true)
+                    if phase == .background {
+                        // Don't deactivate or downgrade the session on pause or
+                        // backgrounding. The .playback session is what permits
+                        // ongoing audio playback and remote-command delivery.
+                        // iPadOS may still suspend an app that is not playing;
+                        // a TCP listener alone cannot obtain background runtime.
+                        if audioManager.hasStartedPlaybackSession {
+                            audioManager.keepPlaybackSessionActive()
+                        }
+                    } else if phase == .active && !audioManager.hasStartedPlaybackSession {
+                        audioManager.prepareIdleAudioSession()
                     }
                 }
         }
