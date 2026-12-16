@@ -2022,11 +2022,51 @@ class AudioEngineManager: ObservableObject {
 
     // MARK: - Audio Session
 
-    // Pausing does not deactivate the audio session. Keep it ready so a normal
-    // Play/Pause tap does not make a synchronous trip through AVAudioSession.
-    // Re-activation is reserved for interruptions and system suspension.
+    // Keep the playback session configured/active across pause. This lets
+    // Bluetooth media commands resume without a cover-open/foreground roundtrip.
+    // Note: iPadOS still does not guarantee arbitrary background execution while
+    // paused; a network listener cannot independently keep the process alive.
     private var audioSessionCategoryConfigured = false
     private var audioSessionNeedsActivation = true
+    private(set) var hasStartedPlaybackSession = false
+
+    /// Establishes a harmless idle session before the first Toyako playback.
+    /// This category intentionally mixes with other apps until the user starts
+    /// Toyako audio; after playback starts we keep .playback configured on pause.
+    func prepareIdleAudioSession() {
+        guard !hasStartedPlaybackSession else {
+            keepPlaybackSessionActive()
+            return
+        }
+
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            audioSessionNeedsActivation = false
+        } catch {
+            audioSessionNeedsActivation = true
+            print("Unable to prepare idle audio session: \\(error)")
+        }
+    }
+
+    /// Reassert the already-configured playback session after app lifecycle
+    /// transitions without changing it to .ambient when playback is paused.
+    func keepPlaybackSessionActive() {
+        guard hasStartedPlaybackSession else { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            if !audioSessionCategoryConfigured {
+                try session.setCategory(.playback, mode: .default, options: [])
+                audioSessionCategoryConfigured = true
+            }
+            try session.setActive(true)
+            audioSessionNeedsActivation = false
+        } catch {
+            audioSessionNeedsActivation = true
+            print("Unable to keep playback session active: \\(error)")
+        }
+    }
 
     @discardableResult
     private func activateAudioSessionForPlayback() -> Bool {
@@ -2038,12 +2078,12 @@ class AudioEngineManager: ObservableObject {
                 audioSessionCategoryConfigured = true
             }
 
-            guard audioSessionNeedsActivation else {
-                return true
+            if audioSessionNeedsActivation {
+                try session.setActive(true)
+                audioSessionNeedsActivation = false
             }
 
-            try session.setActive(true)
-            audioSessionNeedsActivation = false
+            hasStartedPlaybackSession = true
             return true
         } catch {
             // Leave activation pending so the next explicit Play can retry.
