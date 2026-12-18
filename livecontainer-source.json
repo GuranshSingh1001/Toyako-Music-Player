@@ -13,6 +13,13 @@
       "localizedDescription": "Your music. Your device. No internet required. Toyako is an iOS music player designed for your local music library.",
       "versions": [
         {
+          "version": "2.2.3",
+          "date": "2026-12-18T13:12:14Z",
+          "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.3/Toyako.ipa",
+          "size": 2012353,
+          "localizedDescription": "## What's Changed\r\n* Fix Now Playing surface transitions and compact layout by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/11\r\n* Fix portrait Now Playing vertical alignment by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/16\r\n\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.2...v2.2.3\r\n\r\n## What's New\r\n\r\n- Improved Play/Pause responsiveness and touch handling.\r\n- Refined Now Playing layout and portrait alignment.\r\n- Smoother switching between Lyrics, Queue, and Artwork.\r\n- Improved artwork retention and compact player spacing.\r\n- General playback and UI refinements."
+        },
+        {
           "version": "2.2.2",
           "date": "2026-12-10T22:06:07Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
@@ -42,11 +49,11 @@
         }
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-      "version": "2.2.2",
-      "versionDate": "2026-12-10T22:06:07Z",
-      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.1...v2.2.2\r\n\r\n- **Improved Portrait Mode Stability:** Now Lyrics, Play/Pause and Next/Previous Animation work smoothly.",
-      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.2/Toyako.ipa",
-      "size": 2010338
+      "version": "2.2.3",
+      "versionDate": "2026-12-18T13:12:14Z",
+      "versionDescription": "## What's Changed\r\n* Fix Now Playing surface transitions and compact layout by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/11\r\n* Fix portrait Now Playing vertical alignment by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/16\r\n\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.2...v2.2.3\r\n\r\n## What's New\r\n\r\n- Improved Play/Pause responsiveness and touch handling.\r\n- Refined Now Playing layout and portrait alignment.\r\n- Smoother switching between Lyrics, Queue, and Artwork.\r\n- Improved artwork retention and compact player spacing.\r\n- General playback and UI refinements.",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.3/Toyako.ipa",
+      "size": 2012353
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
