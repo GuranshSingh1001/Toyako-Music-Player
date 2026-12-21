@@ -18,7 +18,7 @@
     }
     if (meta) meta.setAttribute('content', dark ? '#0d1015' : '#ffffff');
     if (heroImage) {
-      heroImage.src = dark ? 'assets/screenshots/dark/home.jpeg' : 'assets/screenshots/light/home.jpeg';
+      heroImage.src = dark ? 'https://ik.imagekit.io/GuranshSingh/Toyako%20Music%20Player%20/Dark%20Theme/home.jpeg?updatedAt=1797867186122&tr=f-auto,q-80,w-1000' : 'https://ik.imagekit.io/GuranshSingh/Toyako%20Music%20Player%20/Light%20Theme/home.jpeg?updatedAt=1797867376689&tr=f-auto,q-80,w-1000';
       heroImage.alt = dark ? 'Toyako Home screen in Dark Mode' : 'Toyako Home screen in Light Mode';
     }
   }
