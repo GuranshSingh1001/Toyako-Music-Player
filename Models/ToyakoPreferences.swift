@@ -6,7 +6,6 @@ struct ToyakoPreferences {
     static let lyricsFontScaleKey = "Toyako.Lyrics.FontScale"
     static let lyricsLineSpacingKey = "Toyako.Lyrics.LineSpacing"
     static let lyricsAnimationStyleKey = "Toyako.Lyrics.AnimationStyle"
-    static let lyricsHighlightKey = "Toyako.Lyrics.Highlight"
     static let showAudioInfoKey = "Toyako.NowPlaying.ShowAudioInfo"
     static let translationKey = "Toyako.Lyrics.Translation"
     static let automaticArtistArtworkKey = "Toyako.ArtistArtwork.AutomaticDownloads"
@@ -24,7 +23,6 @@ struct ToyakoPreferences {
             lyricsFontScaleKey: 1.0,
             lyricsLineSpacingKey: 30.0,
             lyricsAnimationStyleKey: "flow",
-            lyricsHighlightKey: "word",
             showAudioInfoKey: true,
             translationKey: false,
             automaticArtistArtworkKey: false,
@@ -51,22 +49,8 @@ enum LyricsAnimationStyle: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .flow: "Flow"
-        case .dynamic: "Dynamic Bounce"
+        case .dynamic: "Dynamic"
         case .minimal: "Minimal"
-        }
-    }
-}
-
-enum LyricsHighlightMode: String, CaseIterable, Identifiable {
-    case word
-    case line
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .word: "Word by Word"
-        case .line: "Line by Line"
         }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The "Flow" lyrics animation, used for both TTML and LRC.
 /// Word by word: each word fills from left to right as it is sung.
-/// Line by line, and any line without word timing: the whole line lights up at once.
+/// Any line without word timing: the whole line lights up at once.
 struct FlowLyricLine: View {
     let line: LyricLine
     let isActive: Bool
@@ -12,7 +12,6 @@ struct FlowLyricLine: View {
     let compact: Bool
     let translatedText: String?
 
-    @AppStorage(ToyakoPreferences.lyricsHighlightKey) private var highlight = LyricsHighlightMode.word.rawValue
     @AppStorage(ToyakoPreferences.lyricsFontScaleKey) private var fontScale = 1.0
     @AppStorage(ToyakoPreferences.showRomanizationKey) private var showRomanization = true
     @AppStorage(ToyakoPreferences.translationKey) private var showTranslation = false
@@ -40,9 +39,7 @@ struct FlowLyricLine: View {
         let spaceAfter: Bool
     }
 
-    private var wordByWord: Bool {
-        line.hasWordTiming && highlight == LyricsHighlightMode.word.rawValue
-    }
+    private var wordByWord: Bool { line.hasWordTiming }
     private var fontSize: CGFloat { (compact ? 42 : 50) * fontScale }
 
     var body: some View {

@@ -494,6 +494,16 @@ body{position:relative;min-height:100vh;min-height:100svh;min-height:100dvh}
 .line.active{opacity:1;filter:none;transform:scale(1)}
 .roman{font-size:22px;font-weight:500;line-height:1.2;color:white;opacity:.18;margin-top:7px;letter-spacing:0}
 .line.active .roman{opacity:.72}
+/* Word-synced lines follow the animation style chosen in the app. */
+.w{display:inline-block;vertical-align:top;white-space:pre}
+.w .g,.w .r{display:block;width:max-content}
+.w .r{font-size:.42em;font-weight:500;letter-spacing:0;opacity:.75}
+/* Flow: each word fills from left to right. */
+[data-style="flow"] .w .g,[data-style="flow"] .w .r{color:transparent;background:linear-gradient(90deg,#fff calc(var(--p,1)*130% - 30%),rgba(255,255,255,.28) calc(var(--p,1)*130%));-webkit-background-clip:text;background-clip:text}
+[data-style="flow"] .line:not(.active){opacity:.30;filter:blur(1.4px);transform:scale(.94)}
+[data-style="flow"] .line.past{opacity:.16;filter:blur(3px)}
+[data-style="flow"] .line{transition:opacity .55s,filter .55s,transform .55s cubic-bezier(.3,1.3,.5,1)}
+[data-style="minimal"] .line{transition-duration:.2s}
 .no-lyrics{font-size:22px;color:rgba(255,255,255,.42);font-weight:600}
 button,input{font:inherit}
 button{-webkit-tap-highlight-color:transparent}
@@ -591,11 +601,64 @@ async function api(path,options={}){let r=await fetch(path,{cache:'no-store',...
 async function cmd(command,extra={}){try{await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command,...extra})});await refresh()}catch(e){showError(e)}}
 function showError(e){$('error').textContent=e?.message||String(e);$('error').style.display='block';setTimeout(()=>$('error').style.display='none',3500)}
 function renderArtwork(){let wrap=$('artWrap');if(state?.track?.artworkURL){let img=wrap.querySelector('img');if(!img){img=document.createElement('img');img.className='art';wrap.replaceChildren(img)}let url=state.track.artworkURL+'?t='+encodeURIComponent(state.track.id);if(img.src!==location.origin+url)img.src=url;img.classList.toggle('paused',!state.playing);let bg=$('backdrop');bg.src=url;bg.classList.add('visible')}else{wrap.innerHTML='<div class="fallback">♪</div>';let bg=$('backdrop');bg.removeAttribute('src');bg.classList.remove('visible')}}
+const animationStyle=()=>state?.settings?.['Toyako.Lyrics.AnimationStyle']||'flow';
 function lyricsSignature(){
   const lines=state?.lyrics||[];
   const source=state?.lyricsSource||'';
-  return source+'|'+lines.length+'|'+lines.map(l=>String(l.time)+':'+String(l.text)).join('\n');
+  const roman=(state?.settings?.['Toyako.Lyrics.ShowRomanization']?'r':'')+animationStyle();
+  return source+'|'+roman+'|'+lines.length+'|'+lines.map(l=>String(l.time)+':'+String(l.text)+':'+(l.words?.length||0)).join('\n');
 }
+const isJapanese=t=>/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9d]/.test(t||'');
+function lineMarkup(l){
+  const showRoman=state.settings['Toyako.Lyrics.ShowRomanization'];
+  const lineRoman=showRoman&&l.romanized?`<div class="roman">${escapeHTML(l.romanized)}</div>`:'';
+  // Without word timing the whole line lights up at once.
+  if(!l.words?.length)return escapeHTML(l.text)+lineRoman;
+  const japanese=isJapanese(l.text);
+  const parts=japanese?l.words.flatMap(w=>w.units):l.words;
+  const perWord=japanese&&parts.every(x=>!isJapanese(x.text)||x.romanized);
+  const html=parts.map(x=>{
+    const space=japanese&&isJapanese(x.text)?'':' ';
+    const roman=showRoman&&perWord&&isJapanese(x.text)?`<span class="r">${escapeHTML(x.romanized)}</span>`:'';
+    return `<span class="w" data-start="${Number(x.startTime)}" data-end="${Number(x.endTime)}"><span class="g">${escapeHTML(x.text+space)}</span>${roman}</span>`;
+  }).join('<wbr>');
+  return html+(japanese&&!perWord?lineRoman:'');
+}
+// Word-synced lines stay active for their own interval, so two singers can overlap.
+function lineState(l,i,idx){
+  if(l.endTime>l.time+0.001)return localPosition<l.time?'future':localPosition<l.endTime?'active':'past';
+  return i<idx?'past':i===idx?'active':'future';
+}
+let paintedPosition=0;
+function paintWords(){
+  let t=localPosition+(state?.playing?Math.min(0.3,(Date.now()-lastTick)/1000):0);
+  // Ignore tiny backward corrections from the once-a-second refresh.
+  if(state?.playing&&t<paintedPosition&&paintedPosition-t<0.3)t=paintedPosition;
+  paintedPosition=t;
+  const style=animationStyle(),glowOn=state?.settings?.['Toyako.Lyrics.KaraokeGlow']!==false;
+  document.querySelectorAll('#lyrics .line.active .w').forEach(w=>{
+    const start=Number(w.dataset.start),end=Number(w.dataset.end);
+    const p=Math.min(1,Math.max(0,(t-start)/Math.max(0.05,end-start)));
+    const singing=t>=start&&t<end,pulse=singing?Math.sin(Math.PI*p):0;
+    let lift=0,scale=1,glow=0,opacity=1;
+    if(style==='flow'){
+      lift=-3*Math.min(1,p*2);
+      if(end-start>0.9)glow=pulse;
+    }else{
+      // Dynamic and Minimal light whole words instead of sweeping across them.
+      if(!singing)opacity=t>=end?0.82:(isJapanese(w.textContent)?0.30:1);
+      glow=0.7*pulse;
+      if(style==='dynamic'){lift=-3.5*pulse;scale=1+0.006*pulse;}
+    }
+    w.style.setProperty('--p',p.toFixed(3));
+    w.style.opacity=opacity;
+    w.style.transform=`translateY(${lift.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+    w.style.filter=glowOn&&glow>0?`drop-shadow(0 0 ${(8*glow).toFixed(1)}px rgba(255,255,255,${(0.7*glow).toFixed(2)}))`:'none';
+  });
+}
+function animateWords(){if(state?.playing)paintWords();requestAnimationFrame(animateWords)}
+requestAnimationFrame(animateWords);
+let lastLineStates='';
 function renderLyrics(force=false){
   let box=$('lyrics'),lines=state?.lyrics||[];
   const signature=lyricsSignature();
@@ -607,24 +670,32 @@ function renderLyrics(force=false){
   }
   let idx=0;
   for(let i=0;i<lines.length;i++){if(lines[i].time<=localPosition)idx=i}
-  if(!force&&idx===activeIndex&&signature===lastLyricsSignature)return;
+  const states=lines.map((l,i)=>lineState(l,i,idx));
+  const statesKey=states.join(',');
+  if(!force&&idx===activeIndex&&statesKey===lastLineStates&&signature===lastLyricsSignature){paintWords();return;}
   if(signature!==lastLyricsSignature){activeIndex=-1;manualLyricsScroll=false;}
+  const scrollNeeded=force||idx!==activeIndex;
   activeIndex=idx;
+  lastLineStates=statesKey;
   lastLyricsSignature=signature;
+  box.dataset.style=animationStyle();
   let inner=document.createElement('div');inner.className='lyrics-inner';
   lines.forEach((l,i)=>{
-    let d=document.createElement('div');d.className='line '+(i<idx?'past':i===idx?'active':'future');d.dataset.i=i;
-    d.innerHTML=escapeHTML(l.text)+(state.settings['Toyako.Lyrics.ShowRomanization']&&l.romanized?`<div class="roman">${escapeHTML(l.romanized)}</div>`:'');
+    let d=document.createElement('div');d.className='line '+states[i];d.dataset.i=i;
+    d.innerHTML=lineMarkup(l);
     d.onclick=()=>cmd('seek',{position:l.time});
     inner.appendChild(d);
   });
+  const previousScroll=box.scrollTop;
   box.replaceChildren(inner);
+  box.scrollTop=previousScroll;
+  paintedPosition=0;
+  paintWords();
   requestAnimationFrame(()=>{
-    let active=inner.querySelector('.active');
-    if(active && !manualLyricsScroll){active.scrollIntoView({block:'center',behavior:force?'auto':'smooth'});}
+    let current=inner.querySelector(`[data-i="${idx}"]`);
+    if(current && scrollNeeded && !manualLyricsScroll){current.scrollIntoView({block:'center',behavior:force?'auto':'smooth'});}
   });
 }
-
 function renderQueue(){let q=state?.queue||[];$('queue').innerHTML=q.length?q.map((x,i)=>`<button type="button" class="queue-item ${x.id===state.track.id?'active':''}" data-index="${i}"><div>${escapeHTML(x.title)}</div><small>${escapeHTML(x.artist)}${x.album?' · '+escapeHTML(x.album):''}</small></button>`).join(''):'<div style="color:rgba(255,255,255,.5)">Queue is empty</div>';document.querySelectorAll('#queue .queue-item').forEach(el=>el.addEventListener('click',async()=>{await cmd('playQueue',{index:Number(el.dataset.index)});toggleQueue();}))}
 function render(){if(!state?.available)return;const trackChanged=lastTrackId!==state.track.id;document.querySelector('.main').classList.toggle('lyrics-mode',portraitLyrics&&window.innerWidth<=600);$('title').textContent=state.track.title||'Nothing Playing';$('artist').textContent=state.track.artist||'';$('audioInfo').textContent=state.track.audioInfo||'';$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));$('seek').max=state.duration||1;$('seek').value=Math.min(state.duration||1,localPosition);$('volume').value=state.volume??1;$('playPath').setAttribute('d',state.playing?'M7 5h4v14H7V5Zm6 0h4v14h-4V5Z':'M8 5v14l11-7L8 5Z');$('shuffle').classList.toggle('dim',!state.shuffle);$('repeat').classList.toggle('dim',state.repeat==='off');if(trackChanged){activeIndex=-1;lastLyricsSignature='';manualLyricsScroll=false;}renderArtwork();renderLyrics(trackChanged);renderQueue();lastTrackId=state.track.id}
 async function refresh(){try{let next=await api('/api/state');let wasPlaying=state?.playing;state=next;let now=Date.now();if(!wasPlaying||!state.playing)localPosition=state.position||0;else{localPosition=Math.max(0,state.position||0)}lastTick=now;render();$('error').style.display='none'}catch(e){showError(e)}}
@@ -689,7 +760,7 @@ function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;',
 """#
 
     static let serviceWorker = #"""
-const CACHE = 'toyako-remote-v1';
+const CACHE = 'toyako-remote-v2';
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {

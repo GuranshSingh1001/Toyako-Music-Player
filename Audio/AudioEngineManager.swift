@@ -1837,10 +1837,7 @@ class AudioEngineManager: ObservableObject {
 
         let pauseTarget = commandCenter.pauseCommand.addTarget { [weak self] _ in
             guard let self, self.isPlaying else { return .commandFailed }
-            self.player.pause()
-            self.isPlaying = false
-            self.updatePlaybackState()
-            self.savePlaybackState(force: true)
+            self.pauseFromRemote()
             return .success
         }
         remoteCommandTargets.append((commandCenter.pauseCommand, pauseTarget))
