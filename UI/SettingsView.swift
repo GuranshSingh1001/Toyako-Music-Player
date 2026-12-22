@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(ToyakoPreferences.translationKey) private var showTranslation = false
     @AppStorage(ToyakoPreferences.lyricsFontScaleKey) private var lyricsFontScale = 1.0
     @AppStorage(ToyakoPreferences.lyricsLineSpacingKey) private var lyricsLineSpacing = 30.0
+    @AppStorage(ToyakoPreferences.lyricsHighlightKey) private var lyricsHighlight = LyricsHighlightMode.word.rawValue
     @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
     @AppStorage(ToyakoPreferences.showAudioInfoKey) private var showAudioInfo = true
     @AppStorage(ToyakoPreferences.automaticArtistArtworkKey) private var automaticArtistArtwork = false
@@ -91,6 +92,14 @@ struct SettingsView: View {
                     Picker("Animation", selection: $lyricsAnimationStyle) {
                         ForEach(LyricsAnimationStyle.allCases) { style in
                             Text(style.title).tag(style.rawValue)
+                        }
+                    }
+
+                    if lyricsAnimationStyle == LyricsAnimationStyle.flow.rawValue {
+                        Picker("Highlight", selection: $lyricsHighlight) {
+                            ForEach(LyricsHighlightMode.allCases) { mode in
+                                Text(mode.title).tag(mode.rawValue)
+                            }
                         }
                     }
 

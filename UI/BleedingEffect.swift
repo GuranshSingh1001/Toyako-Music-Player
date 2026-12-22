@@ -50,7 +50,6 @@ struct ColorfulArtworkBleedBackground: View {
                     )
 
                     ZStack {
-                        // Artwork-derived dark base.
                         palette.baseColor
 
                         animatedColorField(
@@ -179,7 +178,6 @@ struct ColorfulArtworkBleedBackground: View {
     private func easedTransitionProgress(at time: TimeInterval) -> CGFloat {
         guard transitionStartTime > 0 else { return 1.0 }
         let raw = min(max((time - transitionStartTime) / transitionDuration, 0), 1)
-        // Smoothstep ease-in-out curve.
         let eased = raw * raw * (3.0 - 2.0 * raw)
         return CGFloat(eased)
     }
@@ -454,8 +452,6 @@ private struct ArtworkBleedPalette: Equatable {
             return fallback
         }
 
-        // Quantize colours into coarse buckets, just like the original
-        // implementation. This keeps the palette varied and cloudy.
         var buckets: [
             Int: (
                 r: CGFloat,
@@ -520,8 +516,6 @@ private struct ArtworkBleedPalette: Equatable {
             count: 6
         )
 
-        // Build the base from the darker average of the extracted palette.
-        // This is no longer pure black, so the "black underneath" disappears.
         let average = normalized.reduce(
             (r: 0.0, g: 0.0, b: 0.0)
         ) { result, color in

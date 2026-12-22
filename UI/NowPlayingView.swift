@@ -746,6 +746,7 @@ private struct SmoothLyricsView: View {
     // the new line has already become active.
     private var scrollLeadTime: TimeInterval {
         switch animationStyle {
+        case .flow: return 0.45
         case .dynamic: return 0.58
         case .smooth: return 0.68
         case .minimal: return 0.28
@@ -990,6 +991,17 @@ private struct SmoothLyricsView: View {
                 .foregroundStyle(.primary)
                 .opacity(state == .active ? 0.9 : 0.18)
                 .padding(.vertical, 10)
+            } else if animationStyle == .flow {
+                FlowLyricLine(
+                    line: line,
+                    nextLineTime: lyrics.first(where: { $0.time > line.time })?.time,
+                    isActive: state == .active,
+                    isPast: state == .past,
+                    currentTime: currentTime,
+                    isPlaying: isPlaying,
+                    compact: compact,
+                    translatedText: translations[line.id]
+                )
             } else if line.hasWordTiming {
                 TimedLyricPair(
                     line: line,
@@ -1283,6 +1295,7 @@ private struct JapaneseLyricUnitView: View {
 
     private var activeOffset: CGFloat {
         switch animationStyle {
+        case .flow: return 0
         case .dynamic: return -4 * CGFloat(sin(.pi * progress))
         case .smooth: return -3 * CGFloat(sin(.pi * progress))
         case .minimal: return 0
@@ -1291,6 +1304,7 @@ private struct JapaneseLyricUnitView: View {
 
     private var activeScale: CGFloat {
         switch animationStyle {
+        case .flow: return 0
         case .dynamic: return CGFloat(progress) * 0.006
         case .smooth: return CGFloat(progress) * 0.0045
         case .minimal: return 0
@@ -1390,7 +1404,7 @@ private struct WordRiseReveal: View {
     }
 }
 
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var horizontalSpacing: CGFloat = 8
     var verticalSpacing: CGFloat = 6
 
@@ -1547,7 +1561,6 @@ struct SystemVolumeSlider: View {
                 )
             }
             .frame(height: 20)
-            // Preserve the earlier smooth response to hardware volume-button changes.
             .transaction { $0.disablesAnimations = false }
             .animation(.linear(duration: 0.16), value: shownVolume)
 

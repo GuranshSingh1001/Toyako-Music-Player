@@ -64,7 +64,7 @@ struct OfflineMusicApp: App {
                     // focus away from another app. The ambient + mixWithOthers
                     // session is non-interrupting; Toyako switches to playback
                     // only when its own player is explicitly started.
-                    if !audioManager.isPlaying {
+                    if audioManager.currentTrack == nil {
                         let session = AVAudioSession.sharedInstance()
                         do {
                             try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])

@@ -263,7 +263,6 @@ struct CenteredLibraryGrid<Item: Identifiable, Content: View>: View {
                             .frame(width: itemWidth)
                     }
                 }
-                // Center every row, regardless of how many cards it contains.
                 .frame(maxWidth: .infinity, alignment: rowAlignment)
             }
         }

@@ -145,7 +145,6 @@ struct PlaylistHeaderView: View {
                             1
                         )
 
-                        // Smooth "cover-flow" focus curve.
                         let focus = pow(1 - normalizedDistance, 2.0)
                         let scale = 0.78 + focus * 0.25
                         let opacity = 0.48 + focus * 0.52

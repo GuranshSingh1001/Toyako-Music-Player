@@ -247,7 +247,6 @@ struct HomeView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // Allow the card's native press/scale highlight to extend beyond the scroll viewport.
         .scrollClipDisabled()
     }
 
@@ -282,7 +281,6 @@ struct HomeView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // Allow the card's native press/scale highlight to extend beyond the scroll viewport.
         .scrollClipDisabled()
     }
 
@@ -314,7 +312,6 @@ struct HomeView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // Allow the card's native press/scale highlight to extend beyond the scroll viewport.
         .scrollClipDisabled()
     }
 
@@ -377,7 +374,6 @@ struct HomeView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // Allow the card's native press/scale highlight to extend beyond the scroll viewport.
         .scrollClipDisabled()
     }
 

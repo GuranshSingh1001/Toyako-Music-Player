@@ -55,6 +55,7 @@ class AudioEngineManager: ObservableObject {
     private var appBackgroundObserverToken: NSObjectProtocol?
     private var appForegroundObserverToken: NSObjectProtocol?
     private var remoteCommandTargets: [(command: MPRemoteCommand, token: Any)] = []
+    private var routeChangeObserverToken: NSObjectProtocol?
     private var wasPlayingBeforeInterruption = false
 
     private var lastPersistedTime:
@@ -146,6 +147,7 @@ class AudioEngineManager: ObservableObject {
         loadRecentlyPlayed()
         setupRemoteControls()
         setupInterruptionHandling()
+        setupRouteChangeHandling()
         setupApplicationLifecycleHandling()
     }
 
@@ -1356,36 +1358,15 @@ class AudioEngineManager: ObservableObject {
             return
         }
 
-        if isPlaying {
-
-            player.pause()
-
-            isPlaying =
-                false
-
-        } else {
-
-            // A Smart Folio can cause the system to deactivate the audio
-            // session while the iPad is covered. Re-activate it immediately
-            // before accepting a remote play/toggle command so a Bluetooth
-            // headset can wake playback without opening the cover.
-            guard activateAudioSessionForPlayback() else {
-                return
-            }
-
-            player.play()
-
-            isPlaying =
-                true
+        guard isPlaying else {
+            resumePlayback()
+            return
         }
 
-
+        player.pause()
+        isPlaying = false
         updatePlaybackState()
-
-        savePlaybackState(
-            force:
-                true
-        )
+        savePlaybackState(force: true)
     }
 
 
@@ -1849,12 +1830,7 @@ class AudioEngineManager: ObservableObject {
 
         let playTarget = commandCenter.playCommand.addTarget { [weak self] _ in
             guard let self, !self.isPlaying else { return .commandFailed }
-            guard self.activateAudioSessionForPlayback() else { return .commandFailed }
-            self.player.play()
-            self.isPlaying = true
-            self.updatePlaybackState()
-            self.savePlaybackState(force: true)
-            return .success
+            return self.resumePlayback() ? .success : .commandFailed
         }
         remoteCommandTargets.append((commandCenter.playCommand, playTarget))
         commandCenter.playCommand.isEnabled = true
@@ -1954,16 +1930,8 @@ class AudioEngineManager: ObservableObject {
 
             if type == .began {
 
-                // The system may deactivate the session during an interruption.
-                self.audioSessionNeedsActivation = true
-
-                // iPadOS can report an interruption while the app is being
-                // suspended by the cover/lock transition. Treat that as a
-                // lifecycle event, not as an audio takeover: otherwise the
-                // later Bluetooth Play command can be stranded until the
-                // cover is opened again.
+                // Suspension is a lifecycle event, not another app taking over audio.
                 if reason == .appWasSuspended {
-                    _ = self.activateAudioSessionForPlayback()
                     self.updatePlaybackState()
                     return
                 }
@@ -1987,6 +1955,25 @@ class AudioEngineManager: ObservableObject {
                 self.updatePlaybackState()
                 self.savePlaybackState(force: true)
             }
+        }
+    }
+
+
+    // MARK: - Route Changes
+
+    private func setupRouteChangeHandling() {
+        // AVPlayer pauses itself when headphones disconnect. Without this,
+        // isPlaying stays true and the next Play press is rejected.
+        routeChangeObserverToken = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: value) == .oldDeviceUnavailable,
+                  self.isPlaying else { return }
+            self.pauseFromRemote()
         }
     }
 
@@ -2022,34 +2009,51 @@ class AudioEngineManager: ObservableObject {
 
     // MARK: - Audio Session
 
-    // Pausing does not deactivate the audio session. Keep it ready so a normal
-    // Play/Pause tap does not make a synchronous trip through AVAudioSession.
-    // Re-activation is reserved for interruptions and system suspension.
-    private var audioSessionCategoryConfigured = false
-    private var audioSessionNeedsActivation = true
-
+    // iOS can deactivate the session while the app is suspended without telling
+    // us, so never assume it is still active: activate it on every Play.
     @discardableResult
     private func activateAudioSessionForPlayback() -> Bool {
         let session = AVAudioSession.sharedInstance()
 
         do {
-            if !audioSessionCategoryConfigured {
+            if session.category != .playback {
                 try session.setCategory(.playback, mode: .default, options: [])
-                audioSessionCategoryConfigured = true
             }
-
-            guard audioSessionNeedsActivation else {
-                return true
-            }
-
             try session.setActive(true)
-            audioSessionNeedsActivation = false
             return true
         } catch {
-            // Leave activation pending so the next explicit Play can retry.
-            audioSessionNeedsActivation = true
+            print("Unable to activate the playback session: \(error)")
             return false
         }
+    }
+
+    @discardableResult
+    private func resumePlayback() -> Bool {
+        // A remote command can wake a suspended app only briefly. Ask for extra
+        // time so it is not suspended again before audio starts.
+        keepAwakeWhilePlaybackStarts()
+
+        guard activateAudioSessionForPlayback() else { return false }
+
+        player.playImmediately(atRate: 1.0)
+        isPlaying = true
+        updatePlaybackState()
+        savePlaybackState(force: true)
+        return true
+    }
+
+    private func keepAwakeWhilePlaybackStarts() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let finish = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(
+            withName: "Toyako.ResumePlayback",
+            expirationHandler: finish
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: finish)
     }
 
 
@@ -2218,11 +2222,7 @@ class AudioEngineManager: ObservableObject {
 
     func playFromRemote() {
         guard currentTrack != nil, !isPlaying else { return }
-        guard activateAudioSessionForPlayback() else { return }
-        player.play()
-        isPlaying = true
-        updatePlaybackState()
-        savePlaybackState(force: true)
+        resumePlayback()
     }
 
     func pauseFromRemote() {
@@ -2252,6 +2252,9 @@ class AudioEngineManager: ObservableObject {
 
         if let interruptionObserverToken {
             NotificationCenter.default.removeObserver(interruptionObserverToken)
+        }
+        if let routeChangeObserverToken {
+            NotificationCenter.default.removeObserver(routeChangeObserverToken)
         }
         if let appBackgroundObserverToken {
             NotificationCenter.default.removeObserver(appBackgroundObserverToken)

@@ -7,14 +7,12 @@ struct AbstractPlaylistCover: View {
         let colors = palette(for: playlistID)
         
         ZStack {
-            // Clean, rich Apple Music style background
             LinearGradient(
                 colors: [colors.0, colors.1],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             
-            // Soft overlay glow
             RadialGradient(
                 colors: [.white.opacity(0.3), .clear],
                 center: .topLeading,
@@ -33,12 +31,12 @@ struct AbstractPlaylistCover: View {
     private func palette(for id: UUID) -> (Color, Color) {
         let hash = abs(id.hashValue)
         let palettes: [(Color, Color)] = [
-            (.pink, .red),         // Classic Apple Music Pink
-            (.cyan, .blue),        // Deep Ocean
-            (.purple, .pink),      // Berry
-            (.mint, .teal),        // Fresh
-            (.orange, .red),       // Sunset
-            (.indigo, .purple)     // Midnight
+            (.pink, .red),
+            (.cyan, .blue),
+            (.purple, .pink),
+            (.mint, .teal),
+            (.orange, .red),
+            (.indigo, .purple)
         ]
         return palettes[hash % palettes.count]
     }
