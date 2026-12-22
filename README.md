@@ -1,6 +1,6 @@
 # Toyako
 <p align="left">
-  <img src="docs/assets/toyako-icon.png" alt="App Icon" width="128" height="128">
+  <img src="https://ik.imagekit.io/GuranshSingh/Toyako%20Music%20Player%20/toyako-icon.png?updatedAt=1797867546738" alt="App Icon" height=169>
 </p>
 
 **Toyako is a native, offline-first music player for iPadOS.**
