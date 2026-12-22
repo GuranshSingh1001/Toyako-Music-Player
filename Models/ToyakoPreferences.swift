@@ -34,9 +34,9 @@ struct ToyakoPreferences {
             liquidGlassKey: true
         ])
 
-        // Classic was removed because it was visually too close to Smooth.
-        if UserDefaults.standard.string(forKey: lyricsAnimationStyleKey) == "classic" {
-            UserDefaults.standard.set("smooth", forKey: lyricsAnimationStyleKey)
+        // Move users of removed styles to the closest remaining one.
+        if ["classic", "smooth"].contains(UserDefaults.standard.string(forKey: lyricsAnimationStyleKey)) {
+            UserDefaults.standard.set("dynamic", forKey: lyricsAnimationStyleKey)
         }
     }
 }
@@ -44,7 +44,6 @@ struct ToyakoPreferences {
 enum LyricsAnimationStyle: String, CaseIterable, Identifiable {
     case flow
     case dynamic
-    case smooth
     case minimal
 
     var id: String { rawValue }
@@ -52,8 +51,7 @@ enum LyricsAnimationStyle: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .flow: "Flow"
-        case .dynamic: "Dynamic"
-        case .smooth: "Smooth"
+        case .dynamic: "Dynamic Bounce"
         case .minimal: "Minimal"
         }
     }

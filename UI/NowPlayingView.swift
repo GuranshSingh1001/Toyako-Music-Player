@@ -748,7 +748,6 @@ private struct SmoothLyricsView: View {
         switch animationStyle {
         case .flow: return 0.45
         case .dynamic: return 0.58
-        case .smooth: return 0.68
         case .minimal: return 0.28
         }
     }
@@ -884,7 +883,7 @@ private struct SmoothLyricsView: View {
                 // timestamp. By the time the audio reaches that line, the
                 // scroll has already settled, so there is no visible "catch-up"
                 // after the lyric changes.
-                let duration: Double = animationStyle == .minimal ? 0.28 : (animationStyle == .smooth ? 0.58 : 0.52)
+                let duration: Double = animationStyle == .minimal ? 0.28 : 0.52
                 withAnimation(.timingCurve(0.16, 0.78, 0.24, 1.0, duration: duration)) {
                     proxy.scrollTo(newID, anchor: .center)
                 }
@@ -994,7 +993,6 @@ private struct SmoothLyricsView: View {
             } else if animationStyle == .flow {
                 FlowLyricLine(
                     line: line,
-                    nextLineTime: lyrics.first(where: { $0.time > line.time })?.time,
                     isActive: state == .active,
                     isPast: state == .past,
                     currentTime: currentTime,
@@ -1049,12 +1047,12 @@ private struct SmoothLyricsView: View {
                 }
             }
         }
+        // Dynamic shrinks the other lines so the active one pops forward.
+        .scaleEffect(animationStyle == .dynamic && state != .active ? 0.88 : 1, anchor: .leading)
         .animation(
             animationStyle == .minimal
                 ? .easeInOut(duration: 0.20)
-                : animationStyle == .smooth
-                        ? .smooth(duration: 0.52)
-                        : .timingCurve(0.16, 0.78, 0.24, 1.0, duration: 0.48),
+                : .spring(response: 0.45, dampingFraction: 0.58),
             value: state
         )
     }
@@ -1125,7 +1123,7 @@ private struct TimedLyricPair: View {
     var body: some View {
         Group {
             if state == .active && isPlaying {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
                     timedContent(currentTime: interpolatedTime(at: timeline.date))
                 }
             } else {
@@ -1163,8 +1161,7 @@ private struct TimedLyricPair: View {
                 words: line.words,
                 currentTime: currentTime,
                 font: japaneseFont,
-                baseOpacity: state == .future ? 0.27 : (state == .past ? 0.12 : 1.0),
-                riseAmplitude: 3.2
+                baseOpacity: state == .future ? 0.27 : (state == .past ? 0.12 : 1.0)
             )
             .scaleEffect(lyricsFontScale * (compact ? 0.86 : 1.0), anchor: .leading)
             .opacity(state == .active ? 1 : (state == .future ? 0.27 : 0.12))
@@ -1296,8 +1293,7 @@ private struct JapaneseLyricUnitView: View {
     private var activeOffset: CGFloat {
         switch animationStyle {
         case .flow: return 0
-        case .dynamic: return -4 * CGFloat(sin(.pi * progress))
-        case .smooth: return -3 * CGFloat(sin(.pi * progress))
+        case .dynamic: return -10 * CGFloat(sin(.pi * progress))
         case .minimal: return 0
         }
     }
@@ -1305,8 +1301,7 @@ private struct JapaneseLyricUnitView: View {
     private var activeScale: CGFloat {
         switch animationStyle {
         case .flow: return 0
-        case .dynamic: return CGFloat(progress) * 0.006
-        case .smooth: return CGFloat(progress) * 0.0045
+        case .dynamic: return 0.12 * CGFloat(sin(.pi * progress))
         case .minimal: return 0
         }
     }
@@ -1317,10 +1312,10 @@ private struct JapaneseLyricUnitView: View {
                 .font(japaneseFont)
                 .foregroundStyle(.primary.opacity(glyphOpacity))
                 .offset(y: activeOffset)
-                .scaleEffect(1 + activeScale)
+                .scaleEffect(1 + activeScale, anchor: .bottom)
                 .shadow(
                     color: .primary.opacity(karaokeGlow && progress > 0 ? 0.72 * progress : 0),
-                    radius: karaokeGlow && progress > 0 ? (animationStyle == .dynamic ? 9.0 : (animationStyle == .smooth ? 7.0 : 5.0)) : 0
+                    radius: karaokeGlow && progress > 0 ? (animationStyle == .dynamic ? 14.0 : 5.0) : 0
                 )
 
             if storedShowRomanization && showRomanization, let romanized = unit.romanized,
@@ -1343,7 +1338,6 @@ private struct WordFlow: View {
     let currentTime: TimeInterval
     let font: Font
     let baseOpacity: Double
-    let riseAmplitude: CGFloat
 
     var body: some View {
         FlowLayout(horizontalSpacing: 10, verticalSpacing: 4) {
@@ -1352,8 +1346,7 @@ private struct WordFlow: View {
                     word: word,
                     currentTime: currentTime,
                     font: font,
-                    baseOpacity: baseOpacity,
-                    riseAmplitude: riseAmplitude
+                    baseOpacity: baseOpacity
                 )
             }
         }
@@ -1365,7 +1358,6 @@ private struct WordRiseReveal: View {
     let currentTime: TimeInterval
     let font: Font
     let baseOpacity: Double
-    let riseAmplitude: CGFloat
 
     @AppStorage(ToyakoPreferences.karaokeGlowKey) private var karaokeGlow = true
     @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
@@ -1394,11 +1386,11 @@ private struct WordRiseReveal: View {
         Text(word.text)
             .font(font)
             .foregroundStyle(.primary.opacity(opacity))
-            .offset(y: animationStyle == .dynamic || animationStyle == .smooth ? -riseAmplitude * CGFloat(activeProgress) : (0))
-            .scaleEffect(animationStyle == .minimal ? 1 : 1 + CGFloat(activeProgress) * (animationStyle == .dynamic ? 0.006 : 0.004), anchor: .center)
+            .offset(y: animationStyle == .dynamic ? -10 * CGFloat(activeProgress) : 0)
+            .scaleEffect(animationStyle == .dynamic ? 1 + 0.08 * CGFloat(activeProgress) : 1, anchor: .bottom)
             .shadow(
                 color: .primary.opacity(karaokeGlow && activeProgress > 0 ? 0.68 * activeProgress : 0),
-                radius: karaokeGlow && activeProgress > 0 ? (animationStyle == .dynamic ? 8.0 : 6.0) : 0
+                radius: karaokeGlow && activeProgress > 0 ? (animationStyle == .dynamic ? 14.0 : 6.0) : 0
             )
             .fixedSize(horizontal: true, vertical: false)
     }

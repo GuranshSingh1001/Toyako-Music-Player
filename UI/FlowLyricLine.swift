@@ -2,10 +2,9 @@ import SwiftUI
 
 /// The "Flow" lyrics animation, used for both TTML and LRC.
 /// Word by word: each word fills from left to right as it is sung.
-/// Line by line: the words of the active line rise in one after another.
+/// Line by line, and any line without word timing: the whole line lights up at once.
 struct FlowLyricLine: View {
     let line: LyricLine
-    let nextLineTime: TimeInterval?
     let isActive: Bool
     let isPast: Bool
     let currentTime: TimeInterval
@@ -21,10 +20,9 @@ struct FlowLyricLine: View {
 
     @State private var anchor: (time: TimeInterval, date: Date)?
 
-    init(line: LyricLine, nextLineTime: TimeInterval?, isActive: Bool, isPast: Bool,
+    init(line: LyricLine, isActive: Bool, isPast: Bool,
          currentTime: TimeInterval, isPlaying: Bool, compact: Bool, translatedText: String?) {
         self.line = line
-        self.nextLineTime = nextLineTime
         self.isActive = isActive
         self.isPast = isPast
         self.currentTime = currentTime
@@ -42,7 +40,9 @@ struct FlowLyricLine: View {
         let spaceAfter: Bool
     }
 
-    private var wordByWord: Bool { highlight == LyricsHighlightMode.word.rawValue }
+    private var wordByWord: Bool {
+        line.hasWordTiming && highlight == LyricsHighlightMode.word.rawValue
+    }
     private var fontSize: CGFloat { (compact ? 42 : 50) * fontScale }
 
     var body: some View {
@@ -53,10 +53,17 @@ struct FlowLyricLine: View {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !(isActive && isPlaying && wordByWord))) { timeline in
                 let time = playbackTime(at: timeline.date)
 
-                FlowLayout(horizontalSpacing: 0, verticalSpacing: 6) {
-                    ForEach(pieces) { piece in
-                        pieceView(piece, time: time)
+                if line.hasWordTiming {
+                    FlowLayout(horizontalSpacing: 0, verticalSpacing: 6) {
+                        ForEach(pieces) { piece in
+                            pieceView(piece, time: time)
+                        }
                     }
+                } else {
+                    Text(line.text)
+                        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -114,13 +121,8 @@ struct FlowLyricLine: View {
         }
         .fixedSize()
         .padding(.trailing, piece.spaceAfter ? fontSize * 0.26 : 0)
-        .offset(y: lift + (!wordByWord && !isActive ? 7 : 0))
-        .animation(
-            wordByWord
-                ? .spring(response: 0.4, dampingFraction: 0.8)
-                : .spring(response: 0.45, dampingFraction: 0.72).delay(isActive ? Double(min(piece.id, 14)) * 0.035 : 0),
-            value: isActive
-        )
+        .offset(y: lift)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: isActive)
     }
 
     private func sweptText(_ text: String, size: CGFloat, weight: Font.Weight, progress: Double) -> some View {
@@ -149,67 +151,27 @@ struct FlowLyricLine: View {
     }
 
     private func makePieces() -> [Piece] {
-        if line.hasWordTiming {
-            if line.containsJapanese {
-                let units = line.words.flatMap(\.units)
-                let complete = units
-                    .filter { containsJapaneseCharacters($0.text) }
-                    .allSatisfy { !($0.romanized ?? "").isEmpty }
-
-                return units.enumerated().map { index, unit in
-                    Piece(
-                        id: index,
-                        text: unit.text,
-                        romanized: complete && containsJapaneseCharacters(unit.text) ? unit.romanized : nil,
-                        start: unit.startTime,
-                        end: unit.endTime,
-                        spaceAfter: !containsJapaneseCharacters(unit.text)
-                    )
-                }
-            }
-
+        guard line.containsJapanese else {
             return line.words.enumerated().map { index, word in
                 Piece(id: index, text: word.text, romanized: nil,
                       start: word.startTime, end: word.endTime, spaceAfter: true)
             }
         }
 
-        return estimatedPieces()
-    }
+        let units = line.words.flatMap(\.units)
+        let complete = units
+            .filter { containsJapaneseCharacters($0.text) }
+            .allSatisfy { !($0.romanized ?? "").isEmpty }
 
-    /// LRC only stores when a line starts, so word timing is estimated by
-    /// sharing the line's duration between words according to their length.
-    private func estimatedPieces() -> [Piece] {
-        var tokens: [(text: String, spaceAfter: Bool)] = []
-
-        // Splitting right-to-left text would put its words in the wrong order.
-        let isRightToLeft = line.text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) }
-
-        if isRightToLeft {
-            return [Piece(id: 0, text: line.text, romanized: nil,
-                          start: line.time, end: line.time + 0.4, spaceAfter: false)]
-        }
-
-        for word in line.text.split(whereSeparator: \.isWhitespace).map(String.init) {
-            if containsJapaneseCharacters(word) {
-                tokens.append(contentsOf: word.map { (String($0), false) })
-            } else {
-                tokens.append((word, true))
-            }
-        }
-
-        let totalLength = max(1, tokens.reduce(0) { $0 + $1.text.count })
-        var duration = max(1.2, Double(totalLength) * 0.14)
-        if let nextLineTime {
-            duration = min(duration, max(0.3, (nextLineTime - line.time) * 0.9))
-        }
-
-        var start = line.time
-        return tokens.enumerated().map { index, token in
-            let end = start + duration * Double(token.text.count) / Double(totalLength)
-            defer { start = end }
-            return Piece(id: index, text: token.text, romanized: nil,
-                         start: start, end: end, spaceAfter: token.spaceAfter)
+        return units.enumerated().map { index, unit in
+            Piece(
+                id: index,
+                text: unit.text,
+                romanized: complete && containsJapaneseCharacters(unit.text) ? unit.romanized : nil,
+                start: unit.startTime,
+                end: unit.endTime,
+                spaceAfter: !containsJapaneseCharacters(unit.text)
+            )
         }
     }
 }
