@@ -1028,7 +1028,7 @@ private struct SmoothLyricsView: View {
                     .font(.system(size: (compact ? 42 : 50) * lyricsFontScale, weight: .bold, design: .rounded))
                     .foregroundStyle(.primary)
                     .opacity(lineOpacity(state))
-                    .blur(radius: lineBlur(state))
+                    .animation(nil) { $0.blur(radius: lineBlur(state)) }
                     .scaleEffect(lineScale(state), anchor: .leading)
                     .offset(y: lineOffset(state))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1041,7 +1041,7 @@ private struct SmoothLyricsView: View {
                         .font(.system(size: (compact ? 18 : 22) * lyricsFontScale, weight: .medium, design: .rounded))
                         .foregroundStyle(.primary)
                         .opacity(romanizedOpacity(state))
-                        .blur(radius: lineBlur(state))
+                        .animation(nil) { $0.blur(radius: lineBlur(state)) }
                         .offset(y: state == .past ? -7 : 0)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1056,7 +1056,7 @@ private struct SmoothLyricsView: View {
                         // Translation follows the exact same blur curve as
                         // the Japanese lyric and romanization. This keeps the
                         // past/future layers visually consistent.
-                        .blur(radius: lineBlur(state))
+                        .animation(nil) { $0.blur(radius: lineBlur(state)) }
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1133,14 +1133,8 @@ private struct TimedLyricPair: View {
     private var romanizedFont: Font { Font.system(size: compact ? 19 : 21, weight: .medium, design: .rounded) }
 
     var body: some View {
-        Group {
-            if state == .active && isPlaying {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
-                    timedContent(currentTime: interpolatedTime(at: timeline.date))
-                }
-            } else {
-                timedContent(currentTime: currentTime)
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !(state == .active && isPlaying))) { timeline in
+            timedContent(currentTime: interpolatedTime(at: timeline.date))
         }
         .onAppear {
             anchorTime = currentTime
@@ -1178,7 +1172,7 @@ private struct TimedLyricPair: View {
             )
             .scaleEffect(lyricsFontScale * (compact ? 0.86 : 1.0), anchor: .leading)
             .opacity(state == .active ? 1 : (state == .future ? 0.27 : 0.12))
-            .blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8))
+            .animation(nil) { $0.blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8)) }
             .scaleEffect(state == .active ? 1 : (state == .future ? 0.985 : 0.972), anchor: .leading)
             .offset(y: state == .past ? -14 : (state == .future ? 3 : 0))
         }
@@ -1260,7 +1254,7 @@ private struct JapaneseTimedLine: View {
             }
         }
         .opacity(state == .active ? 1 : (state == .future ? 0.27 : 0.12))
-        .blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8))
+        .animation(nil) { $0.blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8)) }
         .scaleEffect(state == .active ? 1 : (state == .future ? 0.985 : 0.972), anchor: .leading)
         .offset(y: state == .past ? -14 : (state == .future ? 3 : 0))
     }

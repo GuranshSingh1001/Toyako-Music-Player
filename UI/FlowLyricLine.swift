@@ -76,7 +76,7 @@ struct FlowLyricLine: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(isActive ? 1 : (isPast ? 0.16 : 0.30))
-        .blur(radius: isActive ? 0 : (isPast ? 3 : 1.4))
+        .animation(nil) { $0.blur(radius: isActive ? 0 : (isPast ? 3 : 1.4)) }
         .scaleEffect(isActive ? 1 : 0.94, anchor: .leading)
         .animation(.spring(response: 0.55, dampingFraction: 0.82), value: isActive)
         .onAppear { anchor = (currentTime, Date()) }

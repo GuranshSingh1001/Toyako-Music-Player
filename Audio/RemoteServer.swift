@@ -178,7 +178,9 @@ final class RemoteServer: ObservableObject {
         case ("GET", "/icon-512.png"):
             sendWebIcon(connection, resource: "WebIcon-512", status: 200)
         case ("GET", "/api/state"):
-            sendJSON(connection, object: statePayload())
+            let knownLyrics = URLComponents(string: rawPath)?
+                .queryItems?.first { $0.name == "lyrics" }?.value
+            sendJSON(connection, object: statePayload(knownLyrics: knownLyrics))
         case ("GET", "/api/artwork"):
             guard let track = audioManager?.currentTrack else {
                 sendError(connection, status: 404, message: "No artwork")
@@ -291,10 +293,11 @@ final class RemoteServer: ObservableObject {
         sendJSON(connection, object: ["ok": true])
     }
 
-    private func statePayload() -> [String: Any] {
+    private func statePayload(knownLyrics: String? = nil) -> [String: Any] {
         guard let manager = audioManager else { return ["available": false] }
         let track = manager.currentTrack
-        let lyrics = manager.currentLyrics.map { line -> [String: Any] in
+        // A closure, so the work is skipped when the browser already has them.
+        let makeLyrics = { () -> [[String: Any]] in manager.currentLyrics.map { line -> [String: Any] in
             var value: [String: Any] = [
                 "time": line.time,
                 "endTime": line.endTime,
@@ -314,14 +317,22 @@ final class RemoteServer: ObservableObject {
                 }
             }
             return value
-        }
+        } }
 
         let queue = manager.queue.map { item in
             ["id": item.id.uuidString, "title": item.title, "artist": item.artist, "album": item.album]
         }
 
         let defaults = UserDefaults.standard
-        return [
+        var hasher = Hasher()
+        hasher.combine(manager.selectedLyricsSourceID)
+        for line in manager.currentLyrics {
+            hasher.combine(line.id)
+            hasher.combine(line.romanized)
+        }
+        let lyricsKey = String(hasher.finalize())
+
+        var payload: [String: Any] = [
             "available": true,
             "playing": manager.isPlaying,
             "position": manager.currentTime,
@@ -338,7 +349,7 @@ final class RemoteServer: ObservableObject {
                 "artworkURL": track == nil ? NSNull() : "/api/artwork"
             ],
             "queue": queue,
-            "lyrics": lyrics,
+            "lyricsKey": lyricsKey,
             "lyricsSource": manager.selectedLyricsSourceID as Any,
             "settings": [
                 ToyakoPreferences.showRomanizationKey: defaults.bool(forKey: ToyakoPreferences.showRomanizationKey),
@@ -351,6 +362,11 @@ final class RemoteServer: ObservableObject {
                 ToyakoPreferences.lyricsAnimationStyleKey: defaults.string(forKey: ToyakoPreferences.lyricsAnimationStyleKey) ?? LyricsAnimationStyle.dynamic.rawValue
             ]
         ]
+
+        if knownLyrics != lyricsKey {
+            payload["lyrics"] = makeLyrics()
+        }
+        return payload
     }
 
     private func audioFormatSummary(for track: LocalTrack) -> String? {
@@ -495,7 +511,7 @@ body{position:relative;min-height:100vh;min-height:100svh;min-height:100dvh}
 .roman{font-size:22px;font-weight:500;line-height:1.2;color:white;opacity:.18;margin-top:7px;letter-spacing:0}
 .line.active .roman{opacity:.72}
 /* Word-synced lines follow the animation style chosen in the app. */
-.w{display:inline-block;vertical-align:top;white-space:pre}
+.w{display:inline-block;vertical-align:top;white-space:pre;transition:opacity .2s}
 .w .g,.w .r{display:block;width:max-content}
 .w .r{font-size:.42em;font-weight:500;letter-spacing:0;opacity:.75}
 /* Flow: each word fills from left to right. */
@@ -527,6 +543,8 @@ input[type="range"]{accent-color:white}
   .volume{margin-top:clamp(8px,1.8vh,12px)}
   .right{height:min(54dvh,430px);min-height:220px;width:100%;display:none;order:0}
   .lyrics-inner{gap:38px}
+  /* Blur is costly on phones, so the other lines are only dimmed. */
+  .lyrics .line{filter:none!important}
   .line{font-size:clamp(23px,6.8vw,28px);line-height:1.35}
   .roman{font-size:clamp(13px,3.8vw,15px);line-height:1.45;margin-top:8px}
   .w{padding-bottom:.16em}
@@ -610,7 +628,7 @@ function lyricsSignature(){
   const lines=state?.lyrics||[];
   const source=state?.lyricsSource||'';
   const roman=(state?.settings?.['Toyako.Lyrics.ShowRomanization']?'r':'')+animationStyle();
-  return source+'|'+roman+'|'+lines.length+'|'+lines.map(l=>String(l.time)+':'+String(l.text)+':'+(l.words?.length||0)).join('\n');
+  return source+'|'+roman+'|'+lines.length+'|'+(state?.lyricsKey||'')+'|'+(state?.track?.id||'');
 }
 const isJapanese=t=>/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9d]/.test(t||'');
 function lineMarkup(l){
@@ -633,12 +651,16 @@ function lineState(l,i,idx){
   if(l.endTime>l.time+0.001)return localPosition<l.time?'future':localPosition<l.endTime?'active':'past';
   return i<idx?'past':i===idx?'active':'future';
 }
-let paintedPosition=0;
+// A local clock that runs every frame and is gently corrected by the iPad.
+let clockBase=0,clockStamp=performance.now();
+const clockNow=()=>clockBase+(state?.playing?(performance.now()-clockStamp)/1000:0);
+function setClock(position){clockBase=position;clockStamp=performance.now();localPosition=position}
+function syncClock(position,jumped){
+  const predicted=clockNow(),drift=position-predicted;
+  setClock(jumped||Math.abs(drift)>0.5?position:predicted+drift*0.15);
+}
 function paintWords(){
-  let t=localPosition+(state?.playing?Math.min(0.3,(Date.now()-lastTick)/1000):0);
-  // Ignore tiny backward corrections from the once-a-second refresh.
-  if(state?.playing&&t<paintedPosition&&paintedPosition-t<0.3)t=paintedPosition;
-  paintedPosition=t;
+  const t=localPosition;
   const style=animationStyle(),glowOn=state?.settings?.['Toyako.Lyrics.KaraokeGlow']!==false;
   document.querySelectorAll('#lyrics .line.active .w').forEach(w=>{
     const start=Number(w.dataset.start),end=Number(w.dataset.end);
@@ -660,53 +682,99 @@ function paintWords(){
     w.style.filter=glowOn&&glow>0?`drop-shadow(0 0 ${(8*glow).toFixed(1)}px rgba(255,255,255,${(0.7*glow).toFixed(2)}))`:'none';
   });
 }
-function animateWords(){if(state?.playing)paintWords();requestAnimationFrame(animateWords)}
-requestAnimationFrame(animateWords);
-let lastLineStates='';
-function renderLyrics(force=false){
-  let box=$('lyrics'),lines=state?.lyrics||[];
-  const signature=lyricsSignature();
-  if(!lines.length){
-    if(force||signature!==lastLyricsSignature){box.innerHTML='<div class="lyrics-inner"><div class="no-lyrics">Lyrics Unavailable</div></div>';}
-    activeIndex=-1;
-    lastLyricsSignature=signature;
-    return;
-  }
-  let idx=0;
-  for(let i=0;i<lines.length;i++){if(lines[i].time<=localPosition)idx=i}
-  const states=lines.map((l,i)=>lineState(l,i,idx));
-  const statesKey=states.join(',');
-  if(!force&&idx===activeIndex&&statesKey===lastLineStates&&signature===lastLyricsSignature){paintWords();return;}
-  if(signature!==lastLyricsSignature){activeIndex=-1;manualLyricsScroll=false;}
-  const scrollNeeded=force||idx!==activeIndex;
-  activeIndex=idx;
-  lastLineStates=statesKey;
-  lastLyricsSignature=signature;
-  box.dataset.style=animationStyle();
-  let inner=document.createElement('div');inner.className='lyrics-inner';
-  lines.forEach((l,i)=>{
-    let d=document.createElement('div');d.className='line '+states[i];d.dataset.i=i;
-    d.innerHTML=lineMarkup(l);
-    d.onclick=()=>cmd('seek',{position:l.time});
-    inner.appendChild(d);
-  });
-  const previousScroll=box.scrollTop;
-  box.replaceChildren(inner);
-  box.scrollTop=previousScroll;
-  paintedPosition=0;
-  paintWords();
-  requestAnimationFrame(()=>{
-    let current=inner.querySelector(`[data-i="${idx}"]`);
-    if(current && scrollNeeded && !manualLyricsScroll){current.scrollIntoView({block:'center',behavior:force?'auto':'smooth'});}
-  });
+let scrollAnimation=0,lastScrollIndex=-1,userScrolledAt=-1e9;
+function scrollToLine(box,line,animated){
+  cancelAnimationFrame(scrollAnimation);
+  const from=box.scrollTop;
+  const to=Math.max(0,Math.min(box.scrollHeight-box.clientHeight,line.offsetTop+line.offsetHeight/2-box.clientHeight/2));
+  if(!animated){box.scrollTop=to;return}
+  const started=performance.now();
+  const step=now=>{
+    const x=Math.min(1,Math.max(0,(now-started)/650));
+    box.scrollTop=from+(to-from)*(1-Math.pow(1-x,4));
+    if(x<1)scrollAnimation=requestAnimationFrame(step);
+  };
+  scrollAnimation=requestAnimationFrame(step);
 }
+// Lines are built once per song. Later updates only change the ones that
+// differ, so their CSS transitions can play.
+function renderLyrics(force=false){
+  const box=$('lyrics'),lines=state?.lyrics||[];
+  const signature=lyricsSignature();
+  const rebuild=signature!==lastLyricsSignature;
+  if(rebuild){
+    lastLyricsSignature=signature;
+    lastScrollIndex=-1;
+    cancelAnimationFrame(scrollAnimation);
+    const inner=document.createElement('div');inner.className='lyrics-inner';
+    lines.forEach(l=>{
+      const d=document.createElement('div');d.className='line future';
+      d.innerHTML=lineMarkup(l);
+      d.onclick=()=>{userScrolledAt=-1e9;cmd('seek',{position:l.time})};
+      inner.appendChild(d);
+    });
+    if(!lines.length)inner.innerHTML='<div class="no-lyrics">Lyrics Unavailable</div>';
+    box.dataset.style=animationStyle();
+    box.replaceChildren(inner);
+    box.scrollTop=0;
+  }
+  if(!lines.length){activeIndex=-1;return}
+  let idx=0,ahead=0;
+  for(let i=0;i<lines.length;i++){
+    if(lines[i].time<=localPosition)idx=i;
+    // Start scrolling slightly early so the line is in place when it begins.
+    if(lines[i].time<=localPosition+0.35)ahead=i;
+  }
+  activeIndex=idx;
+  const nodes=box.firstElementChild.children;
+  lines.forEach((l,i)=>{
+    const name='line '+lineState(l,i,idx),node=nodes[i];
+    if(node.className===name)return;
+    if(node.classList.contains('active'))node.querySelectorAll('.w').forEach(w=>w.removeAttribute('style'));
+    node.className=name;
+  });
+  paintWords();
+  const userBusy=performance.now()-userScrolledAt<3000;
+  if(box.clientHeight&&(force||rebuild||(ahead!==lastScrollIndex&&!userBusy))){
+    scrollToLine(box,nodes[ahead],!(force||rebuild));
+    lastScrollIndex=ahead;
+  }
+}
+let shownAt=0;
+function frame(now){
+  if(state?.playing){
+    localPosition=Math.min(state.duration||Infinity,clockNow());
+    renderLyrics();
+    if(now-shownAt>250){
+      shownAt=now;
+      $('elapsed').textContent=fmt(localPosition);
+      $('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));
+      $('seek').value=Math.min(state.duration||1,localPosition);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 function renderQueue(){let q=state?.queue||[];$('queue').innerHTML=q.length?q.map((x,i)=>`<button type="button" class="queue-item ${x.id===state.track.id?'active':''}" data-index="${i}"><div>${escapeHTML(x.title)}</div><small>${escapeHTML(x.artist)}${x.album?' · '+escapeHTML(x.album):''}</small></button>`).join(''):'<div style="color:rgba(255,255,255,.5)">Queue is empty</div>';document.querySelectorAll('#queue .queue-item').forEach(el=>el.addEventListener('click',async()=>{await cmd('playQueue',{index:Number(el.dataset.index)});toggleQueue();}))}
 function render(){if(!state?.available)return;const trackChanged=lastTrackId!==state.track.id;document.querySelector('.main').classList.toggle('lyrics-mode',portraitLyrics&&window.innerWidth<=600);$('title').textContent=state.track.title||'Nothing Playing';$('artist').textContent=state.track.artist||'';$('audioInfo').textContent=state.track.audioInfo||'';$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));$('seek').max=state.duration||1;$('seek').value=Math.min(state.duration||1,localPosition);$('volume').value=state.volume??1;$('playPath').setAttribute('d',state.playing?'M7 5h4v14H7V5Zm6 0h4v14h-4V5Z':'M8 5v14l11-7L8 5Z');$('shuffle').classList.toggle('dim',!state.shuffle);$('repeat').classList.toggle('dim',state.repeat==='off');if(trackChanged){activeIndex=-1;lastLyricsSignature='';manualLyricsScroll=false;}renderArtwork();renderLyrics(trackChanged);renderQueue();lastTrackId=state.track.id}
-async function refresh(){try{let next=await api('/api/state');let wasPlaying=state?.playing;state=next;let now=Date.now();if(!wasPlaying||!state.playing)localPosition=state.position||0;else{localPosition=Math.max(0,state.position||0)}lastTick=now;render();$('error').style.display='none'}catch(e){showError(e)}}
+let refreshing=false;
+async function refresh(){
+  if(refreshing)return;
+  refreshing=true;
+  try{
+    const next=await api('/api/state'+(state?.lyricsKey?'?lyrics='+encodeURIComponent(state.lyricsKey):''));
+    if(next.lyrics===undefined)next.lyrics=state?.lyrics||[];
+    const jumped=!next.playing||!state?.playing||next.track?.id!==state?.track?.id;
+    syncClock(next.position||0,jumped);
+    state=next;
+    render();
+    $('error').style.display='none';
+  }catch(e){showError(e)}finally{refreshing=false}
+}
 function toggleShuffle(){cmd('shuffle',{value:!state.shuffle})}
 function cycleRepeat(){let modes=['off','all','one'];let i=modes.indexOf(state.repeat);cmd('repeat',{value:modes[(i+1)%modes.length]})}
 function toggleQueue(){$('queuePanel').classList.toggle('open')}
-$('seek').addEventListener('input',e=>{localPosition=Number(e.target.value);$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));renderLyrics()});$('seek').addEventListener('change',e=>cmd('seek',{position:Number(e.target.value)}));$('volume').addEventListener('input',e=>{if(state)state.volume=Number(e.target.value)});$('volume').addEventListener('change',e=>cmd('volume',{value:Number(e.target.value)}));
+$('seek').addEventListener('input',e=>{setClock(Number(e.target.value));$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));renderLyrics()});$('seek').addEventListener('change',e=>cmd('seek',{position:Number(e.target.value)}));$('volume').addEventListener('input',e=>{if(state)state.volume=Number(e.target.value)});$('volume').addEventListener('change',e=>cmd('volume',{value:Number(e.target.value)}));
 function togglePortraitLyrics(){portraitLyrics=!portraitLyrics;manualLyricsScroll=false;render();if(portraitLyrics)requestAnimationFrame(()=>renderLyrics(true));}
 function updateOrientation(){if(window.innerWidth>600){portraitLyrics=false;document.querySelector('.main')?.classList.remove('lyrics-mode')}else{render()}}
 window.addEventListener('resize',updateOrientation,{passive:true});
@@ -735,9 +803,10 @@ document.addEventListener('keydown',e=>{
   else if(e.key.toLowerCase()==='q'){e.preventDefault();toggleQueue()}
   else if(e.key.toLowerCase()==='l' && window.innerWidth<=700){e.preventDefault();togglePortraitLyrics()}
 });
-$('lyrics').addEventListener('wheel',()=>{manualLyricsScroll=true;clearTimeout(window.__lyricsScrollTimer);window.__lyricsScrollTimer=setTimeout(()=>manualLyricsScroll=false,1800)},{passive:true});
-$('lyrics').addEventListener('scroll',()=>{manualLyricsScroll=true;clearTimeout(window.__lyricsScrollTimer);window.__lyricsScrollTimer=setTimeout(()=>manualLyricsScroll=false,1800)},{passive:true});
-setInterval(()=>{let now=Date.now(),dt=(now-lastTick)/1000;lastTick=now;if(state?.playing){localPosition=Math.min(state.duration||Infinity,localPosition+dt);$('elapsed').textContent=fmt(localPosition);$('remaining').textContent='-'+fmt(Math.max(0,(state.duration||0)-localPosition));$('seek').value=Math.min(state.duration||1,localPosition);renderLyrics()}},250);
+['wheel','touchstart','touchmove','pointerdown'].forEach(type=>$('lyrics').addEventListener(type,()=>{
+  userScrolledAt=performance.now();
+  cancelAnimationFrame(scrollAnimation);
+},{passive:true}));
 setInterval(refresh,1000);refresh();
 function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 </script>
@@ -764,7 +833,7 @@ function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;',
 """#
 
     static let serviceWorker = #"""
-const CACHE = 'toyako-remote-v3';
+const CACHE = 'toyako-remote-v4';
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {
