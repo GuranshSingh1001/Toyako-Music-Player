@@ -526,8 +526,12 @@ input[type="range"]{accent-color:white}
   .controls{margin-top:clamp(12px,2vh,18px);gap:clamp(14px,5vw,24px)}
   .volume{margin-top:clamp(8px,1.8vh,12px)}
   .right{height:min(54dvh,430px);min-height:220px;width:100%;display:none;order:0}
-  .line{font-size:clamp(25px,8vw,32px);line-height:1.08}
-  .roman{font-size:clamp(14px,4vw,16px)}
+  .lyrics-inner{gap:38px}
+  .line{font-size:clamp(23px,6.8vw,28px);line-height:1.35}
+  .roman{font-size:clamp(13px,3.8vw,15px);line-height:1.45;margin-top:8px}
+  .w{padding-bottom:.16em}
+  .w .g{line-height:1.3}
+  .w .r{font-size:.5em;line-height:1.5}
   .bottom-actions{display:none}
   .portrait-lyrics-button{display:grid}
   .main.lyrics-mode .art-wrap{display:none}
@@ -760,7 +764,7 @@ function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;',
 """#
 
     static let serviceWorker = #"""
-const CACHE = 'toyako-remote-v2';
+const CACHE = 'toyako-remote-v3';
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {

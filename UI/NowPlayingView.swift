@@ -213,13 +213,18 @@ struct NowPlayingView: View {
             // playback controls remain grouped together below.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            // The artwork/lyrics surface should dismiss only on an intentional
-            // downward drag. Keep the recognizer from competing with taps on
-            // the playback controls in the compact portrait layout.
-            .simultaneousGesture(dismissGesture(height: geometry.size.height))
+            // Swipe to close only on the artwork. On lyrics and queue a
+            // vertical drag belongs to their scroll views.
+            .simultaneousGesture(
+                dismissGesture(height: geometry.size.height),
+                including: activeSurface == .artwork ? .all : .subviews
+            )
 
+            // The track row can always be swiped down to close.
             trackInformation(showsArtworkThumbnail: activeSurface != .artwork)
                 .padding(.top, activeSurface != .artwork ? 14 : 20)
+                .contentShape(Rectangle())
+                .gesture(dismissGesture(height: geometry.size.height))
 
             AppleMusicScrubberBar(
                 progress: clock.playbackProgress,
@@ -733,6 +738,8 @@ private struct SmoothLyricsView: View {
     @AppStorage(ToyakoPreferences.translationKey) private var showTranslation = false
     @State private var translations: [UUID: String] = [:]
     @State private var translationConfiguration: TranslationSession.Configuration?
+    // Auto-scroll waits a few seconds after the user scrolls by hand.
+    @State private var lastUserScroll = Date.distantPast
     @AppStorage(ToyakoPreferences.lyricsFontScaleKey) private var lyricsFontScale = 1.0
     @AppStorage(ToyakoPreferences.lyricsLineSpacingKey) private var lyricsLineSpacing = 30.0
     @AppStorage(ToyakoPreferences.lyricsAnimationStyleKey) private var lyricsAnimationStyle = LyricsAnimationStyle.dynamic.rawValue
@@ -790,6 +797,7 @@ private struct SmoothLyricsView: View {
                         .id(line.id)
                         .contentShape(Rectangle())
                         .onTapGesture {
+                            lastUserScroll = .distantPast
                             onSeek(line.time)
                         }
                     }
@@ -876,8 +884,14 @@ private struct SmoothLyricsView: View {
                     translationConfiguration = nil
                 }
             }
+            .onScrollPhaseChange { oldPhase, newPhase in
+                let byHand: [ScrollPhase] = [.interacting, .decelerating]
+                if byHand.contains(oldPhase) || byHand.contains(newPhase) {
+                    lastUserScroll = Date()
+                }
+            }
             .onChange(of: scrollAnchorID) { _, newID in
-                guard let newID else { return }
+                guard let newID, Date().timeIntervalSince(lastUserScroll) > 3 else { return }
 
                 // The next line starts traveling into the center before its
                 // timestamp. By the time the audio reaches that line, the
