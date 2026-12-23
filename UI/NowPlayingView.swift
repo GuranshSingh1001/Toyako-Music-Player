@@ -1498,6 +1498,7 @@ struct FlowLayout: Layout {
 struct SystemVolumeSlider: View {
     @Binding var value: Float
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isHolding = false
     @State private var dragStartVolume: Double = 0
     @State private var dragStartX: CGFloat = 0
@@ -1587,6 +1588,12 @@ struct SystemVolumeSlider: View {
         .onAppear {
             value = AVAudioSession.sharedInstance().outputVolume
         }
+        // Control Center makes the app inactive; re-read the volume on return.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                value = AVAudioSession.sharedInstance().outputVolume
+            }
+        }
     }
 }
 
@@ -1622,7 +1629,12 @@ private struct SystemVolumeBridge: UIViewRepresentable {
 
     func updateUIView(_ view: MPVolumeView, context: Context) {
         context.coordinator.value = $value
-        context.coordinator.setSystemVolume(value)
+        // Only write changes made in Toyako. Echoing the system's own value
+        // back lets the two sliders drift apart in small steps.
+        if abs(value - context.coordinator.lastSystemVolume) > 0.0005,
+           abs(value - AVAudioSession.sharedInstance().outputVolume) > 0.0005 {
+            context.coordinator.setSystemVolume(value)
+        }
     }
 
     static func dismantleUIView(_ view: MPVolumeView, coordinator: Coordinator) {
@@ -1632,6 +1644,7 @@ private struct SystemVolumeBridge: UIViewRepresentable {
     final class Coordinator: NSObject {
         var value: Binding<Float>
         weak var slider: UISlider?
+        var lastSystemVolume = AVAudioSession.sharedInstance().outputVolume
         private var volumeObservation: NSKeyValueObservation?
         private var remoteVolumeObserver: NSObjectProtocol?
 
@@ -1649,6 +1662,7 @@ private struct SystemVolumeBridge: UIViewRepresentable {
                 guard let self, let newValue = change.newValue else { return }
 
                 DispatchQueue.main.async {
+                    self.lastSystemVolume = newValue
                     withAnimation(.linear(duration: 0.16)) {
                         self.value.wrappedValue = newValue
                     }
@@ -1675,6 +1689,7 @@ private struct SystemVolumeBridge: UIViewRepresentable {
             // committing the change on some iOS builds. Send the same value
             // change action that the native slider generates so the actual
             // device output volume is updated.
+            lastSystemVolume = clamped
             slider.setValue(clamped, animated: false)
             slider.sendActions(for: .valueChanged)
             value.wrappedValue = clamped
