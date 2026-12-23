@@ -526,12 +526,13 @@ button{-webkit-tap-highlight-color:transparent}
 input[type="range"]{accent-color:white}
 /* One lyrics look on every screen. The other lines are dimmed, not blurred. */
 .lyrics .line{filter:none!important}
-.lyrics-inner{gap:38px}
-.line{line-height:1.35}
-.roman{line-height:1.45;margin-top:8px}
-.w{padding-bottom:.16em}
-.w .g{line-height:1.3}
-.w .r{font-size:.5em;line-height:1.5}
+.lyrics-inner{gap:var(--gap,30px)}
+.line{font-size:calc(50px*var(--fs,1));line-height:1.18}
+.roman{font-size:calc(22px*var(--fs,1));line-height:1.3;margin-top:5px}
+.w{padding-bottom:.04em}
+.w .g{line-height:1.18}
+.w .r{font-size:.46em;line-height:1.3;padding-right:.25em}
+@media(min-width:701px){.main{padding-bottom:clamp(32px,4.5vh,42px)}}
 @media (pointer:coarse){.icon-btn{padding:14px;margin:-14px}.control{padding:12px}.control.play{padding:0}.range{height:8px}.range::-webkit-slider-thumb{width:22px;height:22px}.range::-moz-range-thumb{width:22px;height:22px}}
 @media (hover:none){.queue-item:hover{background:transparent}}
 .queue-panel{position:fixed;z-index:10;right:24px;top:70px;width:min(430px,calc(100vw - 48px));max-height:72vh;overflow:auto;background:rgba(20,22,25,.88);backdrop-filter:blur(28px);border:1px solid rgba(255,255,255,.11);border-radius:24px;padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.5);display:none}
@@ -539,9 +540,10 @@ input[type="range"]{accent-color:white}
 .error{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);color:#ffb3b3;font-size:13px;background:rgba(30,8,8,.75);padding:8px 12px;border-radius:10px;display:none;z-index:20}
 @media(max-width:700px){
   .shell{padding:12px 18px max(16px,env(safe-area-inset-bottom))}
-  .main{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;position:relative;overflow:hidden;gap:0;padding:8px 0 0}
-  .left{max-width:none;display:flex;width:100%;height:auto;min-height:0}
-  .art-wrap{width:min(86vw,390px,52vh);max-width:100%;margin:0 auto}
+  .main{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto auto auto;gap:0;padding:8px 0 max(8px,2vh);overflow:hidden}
+  .left{display:contents}
+  /* Artwork sits in the middle of the space above the song details. */
+  .art-wrap{grid-area:1/1;place-self:center;width:min(86vw,390px,calc(100dvh - 390px));max-width:100%;margin:0}
   .info{margin-top:clamp(12px,2vh,17px)}
   .title{font-size:clamp(20px,6vw,23px)}
   .artist{font-size:clamp(14px,4.3vw,16px)}
@@ -549,15 +551,15 @@ input[type="range"]{accent-color:white}
   .scrub{margin-top:clamp(14px,2.5vh,20px)}
   .controls{margin-top:clamp(12px,2vh,18px);gap:clamp(14px,5vw,24px)}
   .volume{margin-top:clamp(8px,1.8vh,12px)}
-  .right{height:min(54dvh,430px);min-height:220px;width:100%;display:none;order:0}
-  .line{font-size:clamp(23px,6.8vw,28px)}
-  .roman{font-size:clamp(13px,3.8vw,15px)}
+  .right{grid-area:1/1;height:100%;min-height:0;width:100%;display:none}
+  /* The text is about two thirds of the iPad's, so the spacing is too. */
+  .lyrics-inner{gap:calc(var(--gap,30px)*.65)}
+  .line{font-size:calc(clamp(23px,6.8vw,28px)*var(--fs,1))}
+  .roman{font-size:calc(clamp(13px,3.8vw,15px)*var(--fs,1))}
   .bottom-actions{display:none}
   .portrait-lyrics-button{display:grid}
-  .main.lyrics-mode .art-wrap{display:none}
-  .main.lyrics-mode .right{display:flex;position:absolute;left:0;right:0;top:0;height:min(56dvh,460px);min-height:220px}
-  .main.lyrics-mode .info{margin-top:10px}
-  .main.lyrics-mode .left{max-width:none;padding-top:min(56dvh,460px)}
+  .main.lyrics-mode .art-wrap{visibility:hidden}
+  .main.lyrics-mode .right{display:flex}
   .main.lyrics-mode .lyrics-toggle-icon{transform:rotate(180deg)}
 }
 @media(min-width:701px){.portrait-lyrics-button{display:none}}
@@ -700,7 +702,20 @@ function scrollToLine(box,line,animated){
 }
 // Lines are built once per song. Later updates only change the ones that
 // differ, so their CSS transitions can play.
+// Returns true when the app's size or spacing setting has changed.
+let appliedLayout='';
+function applyLyricsSettings(){
+  const settings=state?.settings||{};
+  const scale=Number(settings['Toyako.Lyrics.FontScale'])||1,gap=Number(settings['Toyako.Lyrics.LineSpacing']??30);
+  const layout=scale+'|'+gap;
+  if(layout===appliedLayout)return false;
+  appliedLayout=layout;
+  $('lyrics').style.setProperty('--fs',scale);
+  $('lyrics').style.setProperty('--gap',gap+'px');
+  return true;
+}
 function renderLyrics(force=false){
+  if(applyLyricsSettings())force=true;
   const box=$('lyrics'),lines=state?.lyrics||[];
   const signature=lyricsSignature();
   const rebuild=signature!==lastLyricsSignature;
@@ -835,7 +850,7 @@ function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;',
 """#
 
     static let serviceWorker = #"""
-const CACHE = 'toyako-remote-v5';
+const CACHE = 'toyako-remote-v6';
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {
