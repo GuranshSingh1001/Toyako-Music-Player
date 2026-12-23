@@ -524,6 +524,14 @@ body{position:relative;min-height:100vh;min-height:100svh;min-height:100dvh}
 button,input{font:inherit}
 button{-webkit-tap-highlight-color:transparent}
 input[type="range"]{accent-color:white}
+/* One lyrics look on every screen. The other lines are dimmed, not blurred. */
+.lyrics .line{filter:none!important}
+.lyrics-inner{gap:38px}
+.line{line-height:1.35}
+.roman{line-height:1.45;margin-top:8px}
+.w{padding-bottom:.16em}
+.w .g{line-height:1.3}
+.w .r{font-size:.5em;line-height:1.5}
 @media (pointer:coarse){.icon-btn{padding:14px;margin:-14px}.control{padding:12px}.control.play{padding:0}.range{height:8px}.range::-webkit-slider-thumb{width:22px;height:22px}.range::-moz-range-thumb{width:22px;height:22px}}
 @media (hover:none){.queue-item:hover{background:transparent}}
 .queue-panel{position:fixed;z-index:10;right:24px;top:70px;width:min(430px,calc(100vw - 48px));max-height:72vh;overflow:auto;background:rgba(20,22,25,.88);backdrop-filter:blur(28px);border:1px solid rgba(255,255,255,.11);border-radius:24px;padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.5);display:none}
@@ -542,14 +550,8 @@ input[type="range"]{accent-color:white}
   .controls{margin-top:clamp(12px,2vh,18px);gap:clamp(14px,5vw,24px)}
   .volume{margin-top:clamp(8px,1.8vh,12px)}
   .right{height:min(54dvh,430px);min-height:220px;width:100%;display:none;order:0}
-  .lyrics-inner{gap:38px}
-  /* Blur is costly on phones, so the other lines are only dimmed. */
-  .lyrics .line{filter:none!important}
-  .line{font-size:clamp(23px,6.8vw,28px);line-height:1.35}
-  .roman{font-size:clamp(13px,3.8vw,15px);line-height:1.45;margin-top:8px}
-  .w{padding-bottom:.16em}
-  .w .g{line-height:1.3}
-  .w .r{font-size:.5em;line-height:1.5}
+  .line{font-size:clamp(23px,6.8vw,28px)}
+  .roman{font-size:clamp(13px,3.8vw,15px)}
   .bottom-actions{display:none}
   .portrait-lyrics-button{display:grid}
   .main.lyrics-mode .art-wrap{display:none}
@@ -833,7 +835,7 @@ function escapeHTML(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;',
 """#
 
     static let serviceWorker = #"""
-const CACHE = 'toyako-remote-v4';
+const CACHE = 'toyako-remote-v5';
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {

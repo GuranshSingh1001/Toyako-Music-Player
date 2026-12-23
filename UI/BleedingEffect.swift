@@ -28,6 +28,9 @@ struct ColorfulArtworkBleedBackground: View {
 
     private let transitionDuration: TimeInterval = 1.10
 
+    // Remembered between openings, so the colours are there from the first frame.
+    private static var lastColors: (palette: ArtworkBleedPalette, image: UIImage?)?
+
     var body: some View {
         GeometryReader { geometry in
             if !bleedingEffect {
@@ -100,10 +103,16 @@ struct ColorfulArtworkBleedBackground: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .onAppear {
+            guard let cached = Self.lastColors else { return }
+            currentPalette = cached.palette
+            targetPalette = cached.palette
+            artworkImage = cached.image
+        }
         .task(id: artworkData) {
             // Brief debounce when artworkData temporarily becomes nil during track switches.
             if artworkData == nil {
-                try? await Task.sleep(nanoseconds: 90_000_000)
+                try? await Task.sleep(nanoseconds: 600_000_000)
                 guard !Task.isCancelled else { return }
             }
 
@@ -119,6 +128,7 @@ struct ColorfulArtworkBleedBackground: View {
 
             guard !Task.isCancelled else { return }
             updatePalette(to: result.0, newImage: result.1)
+            Self.lastColors = (result.0, result.1)
         }
     }
 
