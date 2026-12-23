@@ -16,6 +16,7 @@ import UIKit
 struct ColorfulArtworkBleedBackground: View {
     let artworkData: Data?
     let accentColor: Color
+    var isPaused = false
 
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ToyakoPreferences.bleedingEffectKey) private var bleedingEffect = true
@@ -33,7 +34,7 @@ struct ColorfulArtworkBleedBackground: View {
                 Color(uiColor: .systemBackground)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isPaused)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     let size = geometry.size
                     let progress = easedTransitionProgress(at: time)
@@ -152,22 +153,22 @@ struct ColorfulArtworkBleedBackground: View {
                 let blobHeight =
                     size.height * (0.62 + CGFloat((index + 1) % 3) * 0.09)
 
-                RadialGradient(
+                // Fades out fully inside its frame, so it needs no costly blur.
+                EllipticalGradient(
                     colors: [
                         colors[index].opacity(0.72),
                         colors[index].opacity(0.40),
                         colors[index].opacity(0.0)
                     ],
                     center: .center,
-                    startRadius: 0,
-                    endRadius: max(blobWidth, blobHeight) * 0.56
+                    startRadiusFraction: 0,
+                    endRadiusFraction: 0.5
                 )
                 .frame(
                     width: blobWidth,
                     height: blobHeight
                 )
                 .offset(x: x, y: y)
-                .blur(radius: 28)
             }
         }
         .saturation(1.18)

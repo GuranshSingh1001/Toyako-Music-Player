@@ -69,6 +69,8 @@ struct ContentView: View {
                         $showNowPlaying,
                 )
                 .ignoresSafeArea(.all)
+                // Slide up to open, matching the slide down on close.
+                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .opacity))
                 // NowPlayingView owns its dismissal animation by moving its
                 // own surface off-screen. Do not apply a second parent removal
                 // transition here: on Home, that extra transition forces the

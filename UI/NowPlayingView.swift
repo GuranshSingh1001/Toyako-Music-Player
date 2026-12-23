@@ -33,6 +33,8 @@ struct NowPlayingView: View {
     // (set true in .onAppear, below) makes the artwork visibly slide up
     // and fade in together with the panel every time it opens.
     @State private var artworkVisible = false
+    // The background holds still while the panel is moving.
+    @State private var isTransitioning = true
     @State private var nowPlayingArtworkData: Data?
     @State private var artworkTint: Color = .black
     @State private var audioFormatInfo: AudioFormatInfo?
@@ -53,7 +55,8 @@ struct NowPlayingView: View {
 
                 ColorfulArtworkBleedBackground(
                     artworkData: nowPlayingArtworkData,
-                    accentColor: artworkTint
+                    accentColor: artworkTint,
+                    isPaused: isTransitioning || dragOffset > 0
                 )
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -135,6 +138,9 @@ struct NowPlayingView: View {
         .onAppear {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.88).delay(0.04)) {
                 artworkVisible = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                isTransitioning = false
             }
         }
         .task(id: audioManager.currentTrack?.id) {
@@ -408,6 +414,8 @@ struct NowPlayingView: View {
     // MARK: - Presentation
 
     private func close(height: CGFloat) {
+        isTransitioning = true
+
         withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
             dragOffset = height
         }
