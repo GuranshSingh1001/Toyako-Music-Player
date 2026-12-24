@@ -41,6 +41,9 @@ struct WhatsNewView: View {
             } label: {
                 Text("Continue")
                     .font(.headline)
+                    // The accent is black in Light Mode and white in Dark Mode,
+                    // so the label takes the opposite colour.
+                    .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
