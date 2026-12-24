@@ -13,7 +13,13 @@ struct ToyakoAdaptiveGlass<S: Shape>: ViewModifier {
         if #available(iOS 26.0, *), liquidGlassEnabled {
             content.glassEffect(.regular.interactive(), in: shape)
         } else {
-            content.background(Color(uiColor: .systemBackground), in: shape)
+            // The shadow belongs to a static background shape. A shadow on the
+            // content itself is recomputed on every frame of its animations.
+            content.background {
+                shape
+                    .fill(Color(uiColor: .systemBackground))
+                    .shadow(color: .black.opacity(0.10), radius: 15, y: 8)
+            }
         }
     }
 }
