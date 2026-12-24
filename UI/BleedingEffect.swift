@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 // MARK: - Album Artwork Bleeding Background
 //
@@ -75,7 +76,6 @@ struct ColorfulArtworkBleedBackground: View {
                                 .saturation(1.25)
                                 .brightness(colorScheme == .dark ? -0.28 : 0.05)
                                 .opacity(colorScheme == .dark ? 0.045 : 0.025)
-                                .blur(radius: 65)
                                 .scaleEffect(1.06)
                         }
 
@@ -279,9 +279,20 @@ private struct ArtworkBleedPalette: Equatable {
         format.opaque = true
 
         let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        return renderer.image { _ in
+        let thumbnail = renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
+
+        // Blur once here instead of with a SwiftUI .blur on every frame.
+        guard let input = CIImage(image: thumbnail) else { return thumbnail }
+        let blurred = input
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(maxDimension) / 24)
+            .cropped(to: input.extent)
+        guard let output = CIContext().createCGImage(blurred, from: input.extent) else {
+            return thumbnail
+        }
+        return UIImage(cgImage: output)
     }
 
     // Keep all palettes the same length so each cloudy blob has a matching

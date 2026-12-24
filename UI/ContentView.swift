@@ -53,8 +53,17 @@ struct ContentView: View {
     @State private var
         showQueue = false
 
+    @State private var
+        showWhatsNew = false
+
     var body: some View {
         commandHandlingContent
+            .onAppear {
+                showWhatsNew = WhatsNew.shouldShow
+            }
+            .sheet(isPresented: $showWhatsNew, onDismiss: WhatsNew.markSeen) {
+                WhatsNewView()
+            }
     }
 
     private var presentedContent: some View {
@@ -346,7 +355,6 @@ struct ContentView: View {
                     )
                     .toyakoAdaptiveGlass(in: Capsule())
                     .overlay { Capsule().stroke(ToyakoDesign.Color.divider, lineWidth: 1) }
-                    .shadow(color: .black.opacity(0.10), radius: 15, y: 8)
                     .frame(width: playerWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, bottomInset)

@@ -7,7 +7,6 @@ import Translation
 struct NowPlayingView: View {
     @Binding var isPresented: Bool
     @EnvironmentObject var audioManager: AudioEngineManager
-    @EnvironmentObject var clock: PlaybackClock
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var dragOffset: CGFloat = 0
@@ -229,16 +228,7 @@ struct NowPlayingView: View {
                 .contentShape(Rectangle())
                 .gesture(dismissGesture(height: geometry.size.height))
 
-            AppleMusicScrubberBar(
-                progress: clock.playbackProgress,
-                duration: audioManager.currentTrack?.duration ?? 0,
-                currentTime: clock.currentTime
-            ) { progress in
-                guard let duration = audioManager.currentTrack?.duration,
-                      duration > 0 else { return }
-
-                audioManager.seek(to: progress * duration)
-            }
+            NowPlayingScrubber()
             .padding(.top, 8)
 
             playbackControls(compact: true)
@@ -454,16 +444,7 @@ struct NowPlayingView: View {
             artwork(maxHeight: maxHeight)
             trackInformation(showsArtworkThumbnail: false)
 
-            AppleMusicScrubberBar(
-                progress: clock.playbackProgress,
-                duration: audioManager.currentTrack?.duration ?? 0,
-                currentTime: clock.currentTime
-            ) { progress in
-                guard let duration = audioManager.currentTrack?.duration,
-                      duration > 0 else { return }
-
-                audioManager.seek(to: progress * duration)
-            }
+            NowPlayingScrubber()
 
             playbackControls()
 
@@ -491,7 +472,7 @@ struct NowPlayingView: View {
                     // of the layout does not jump when play/pause changes.
                     .scaleEffect(audioManager.isPlaying ? 1.0 : 0.70, anchor: .center)
                     .animation(
-                        .spring(response: 0.28, dampingFraction: 0.88),
+                        .spring(response: 0.45, dampingFraction: 0.82),
                         value: audioManager.isPlaying
                     )
             } else {
@@ -674,39 +655,71 @@ struct NowPlayingView: View {
 // MARK: - Lyrics
 
 private func lyricsPane(compact: Bool = false) -> some View {
-    let lyrics = audioManager.currentLyrics
-    let activeID = activeLyricID(lyrics: lyrics, currentTime: clock.currentTime)
-    let trackID = audioManager.currentTrack?.id
+    NowPlayingLyricsPane(compact: compact)
+}
+}
 
-    return Group {
-        if lyrics.isEmpty {
-            VStack(spacing: 12) {
-                Image(systemName: "quote.bubble")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.primary.opacity(0.18))
+// The playback clock ticks several times a second. Only these small views
+// observe it, so a tick no longer rebuilds the whole Now Playing screen
+// (and cannot interrupt the artwork or play/pause animations).
+private struct NowPlayingScrubber: View {
+    @EnvironmentObject private var audioManager: AudioEngineManager
+    @EnvironmentObject private var clock: PlaybackClock
 
-                Text("Lyrics Unavailable")
-                    .font(.headline)
-                    .foregroundStyle(.primary.opacity(0.42))
+    var body: some View {
+        AppleMusicScrubberBar(
+            progress: clock.playbackProgress,
+            duration: audioManager.currentTrack?.duration ?? 0,
+            currentTime: clock.currentTime
+        ) { progress in
+            guard let duration = audioManager.currentTrack?.duration,
+                  duration > 0 else { return }
+
+            audioManager.seek(to: progress * duration)
+        }
+    }
+}
+
+private struct NowPlayingLyricsPane: View {
+    @EnvironmentObject private var audioManager: AudioEngineManager
+    @EnvironmentObject private var clock: PlaybackClock
+    let compact: Bool
+
+    var body: some View {
+        let lyrics = audioManager.currentLyrics
+        let activeID = activeLyricID(lyrics: lyrics, currentTime: clock.currentTime)
+        let trackID = audioManager.currentTrack?.id
+
+        return Group {
+            if lyrics.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.primary.opacity(0.18))
+
+                    Text("Lyrics Unavailable")
+                        .font(.headline)
+                        .foregroundStyle(.primary.opacity(0.42))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                SmoothLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    trackID: trackID,
+                    currentTime: clock.currentTime,
+                    isPlaying: audioManager.isPlaying,
+                    compact: compact
+                ) { time in
+                    audioManager.seek(to: time)
+                }
+                // Give each track/lyric set its own SmoothLyricsView identity.
+                // TranslationSession is stateful, so merely changing the lyrics
+                // inside the existing view can leave the translation task attached
+                // to the previous song. Recreating this view guarantees that the
+                // translation configuration and task belong to the new lyrics.
+                .id("smooth-lyrics-\(trackID?.uuidString ?? "none")-\(lyrics.count)-\(lyrics.first?.id.uuidString ?? "")-\(lyrics.last?.id.uuidString ?? "")")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            SmoothLyricsView(
-                lyrics: lyrics,
-                activeID: activeID,
-                trackID: trackID,
-                currentTime: clock.currentTime,
-                isPlaying: audioManager.isPlaying,
-                compact: compact
-            ) { time in
-                audioManager.seek(to: time)
-            }
-            // Give each track/lyric set its own SmoothLyricsView identity.
-            // TranslationSession is stateful, so merely changing the lyrics
-            // inside the existing view can leave the translation task attached
-            // to the previous song. Recreating this view guarantees that the
-            // translation configuration and task belong to the new lyrics.
-            .id("smooth-lyrics-\(trackID?.uuidString ?? "none")-\(lyrics.count)-\(lyrics.first?.id.uuidString ?? "")-\(lyrics.last?.id.uuidString ?? "")")
         }
     }
 }
@@ -721,7 +734,6 @@ private func activeLyricID(lyrics: [LyricLine], currentTime: TimeInterval) -> UU
     return lyrics.last { $0.time <= currentTime }?.id
 }
 
-}
 // MARK: - Smooth Lyrics View
 
 private enum LyricLineState: Equatable {

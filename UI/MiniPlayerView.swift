@@ -132,7 +132,7 @@ struct PlaybackToggleButton: View {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: iconSize, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .animation(.snappy(duration: 0.14), value: isPlaying)
+                .animation(.smooth(duration: 0.25), value: isPlaying)
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
