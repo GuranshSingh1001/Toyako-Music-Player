@@ -27,6 +27,7 @@ struct SettingsView: View {
     @AppStorage(ToyakoPreferences.liquidGlassKey) private var liquidGlassEnabled = true
     @State private var showClearArtistArtworkConfirmation = false
     @State private var artistArtworkStatus: String?
+    @State private var showReleaseNotes = false
 
     var body: some View {
         NavigationStack {
@@ -249,7 +250,13 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("App", value: "Toyako")
                     LabeledContent("Version", value: appVersion)
+                    Button("What's New") {
+                        showReleaseNotes = true
+                    }
                 }
+            }
+            .sheet(isPresented: $showReleaseNotes) {
+                WhatsNewView()
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

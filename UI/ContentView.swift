@@ -53,8 +53,17 @@ struct ContentView: View {
     @State private var
         showQueue = false
 
+    @State private var
+        showWhatsNew = false
+
     var body: some View {
         commandHandlingContent
+            .onAppear {
+                showWhatsNew = WhatsNew.shouldShow
+            }
+            .sheet(isPresented: $showWhatsNew, onDismiss: WhatsNew.markSeen) {
+                WhatsNewView()
+            }
     }
 
     private var presentedContent: some View {

@@ -27,7 +27,15 @@ struct OfflineMusicApp: App {
 
     init() {
         ToyakoPreferences.registerDefaults()
+        // Check before creating the folder: it only exists already if
+        // Toyako has been launched on this device before.
+        WhatsNew.prepare(isExistingInstall: Self.hasUserMusicFolder())
         Self.createUserMusicFolder()
+    }
+
+    private static func hasUserMusicFolder() -> Bool {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
+        return FileManager.default.fileExists(atPath: documents.appendingPathComponent("Music").path)
     }
 
     private static func createUserMusicFolder() {
