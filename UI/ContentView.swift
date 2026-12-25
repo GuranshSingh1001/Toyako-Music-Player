@@ -682,7 +682,7 @@ private struct HomeAudioContainer: View {
                 )
             },
             onTogglePlayPause: {
-                audioManager.togglePlayPause()
+                audioManager.togglePlayPauseFromUI()
             },
             onShuffleAll: {
                 guard !tracks.isEmpty else { return }

@@ -20,6 +20,10 @@ struct ReleaseNotes {
                 "iPhone support",
                 "Import .lrc and .ttml lyric files from inside the app"
             ]),
+            Section(title: "Improved", icon: "arrow.up.circle", items: [
+                "The artwork responds to Play/Pause without the earlier pause",
+                "Artwork colours fade in after Now Playing opens"
+            ]),
             Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
                 "The Continue button on this screen is now readable in Dark Mode"
             ])

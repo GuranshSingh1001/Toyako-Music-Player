@@ -185,6 +185,10 @@ class AudioEngineManager: ObservableObject {
     private let recentlyPlayedKey = "Toyako.RecentlyPlayed.v1"
     private let recentlyPlayedLimit = 12
     private let recentlyPlayedPersistenceQueue = DispatchQueue(label: "Toyako.RecentlyPlayedPersistence", qos: .utility)
+    // Keeps the on-screen Play/Pause button's audio calls in order, off the
+    // main thread.
+    private let audioControlQueue = DispatchQueue(label: "Toyako.AudioControl", qos: .userInteractive)
+
     private let playbackPersistenceQueue = DispatchQueue(label: "Toyako.PlaybackPersistence", qos: .utility)
 
     private func loadRecentlyPlayed() {
@@ -1369,6 +1373,47 @@ class AudioEngineManager: ObservableObject {
         isPlaying = false
         updatePlaybackState()
         savePlaybackState(force: true)
+    }
+
+
+    /// Used by the on-screen buttons only. Starting the audio session and the
+    /// player can block for a moment, which froze the artwork animation, so
+    /// the UI changes first and the audio work runs off the main thread.
+    /// Headphone, lock screen and remote controls keep using the calls above.
+    func togglePlayPauseFromUI() {
+        // Restarting a finished track goes through the full play path.
+        guard currentTrack != nil, !(didFinishCurrentTrack && !isPlaying) else {
+            togglePlayPause()
+            return
+        }
+
+        let shouldPlay = !isPlaying
+        isPlaying = shouldPlay
+
+        let player = self.player
+        audioControlQueue.async { [weak self] in
+            if shouldPlay {
+                let session = AVAudioSession.sharedInstance()
+                do {
+                    if session.category != .playback {
+                        try session.setCategory(.playback, mode: .default, options: [])
+                    }
+                    try session.setActive(true)
+                } catch {
+                    print("Unable to activate the playback session: \(error)")
+                    DispatchQueue.main.async { self?.isPlaying = false }
+                    return
+                }
+                player.playImmediately(atRate: 1.0)
+            } else {
+                player.pause()
+            }
+
+            DispatchQueue.main.async {
+                self?.updatePlaybackState()
+                self?.savePlaybackState(force: true)
+            }
+        }
     }
 
 

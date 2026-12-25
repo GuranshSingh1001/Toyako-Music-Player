@@ -48,7 +48,7 @@ struct MiniPlayerView: View {
                     iconSize: 18,
                     width: 38,
                     height: 44,
-                    action: audioManager.togglePlayPause
+                    action: audioManager.togglePlayPauseFromUI
                 )
 
                 Button {
