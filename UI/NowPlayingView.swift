@@ -32,8 +32,6 @@ struct NowPlayingView: View {
     // (set true in .onAppear, below) makes the artwork visibly slide up
     // and fade in together with the panel every time it opens.
     @State private var artworkVisible = false
-    // The artwork colours fade in after the panel has opened.
-    @State private var bleedVisible = false
     // The background holds still while the panel is closing.
     @State private var isClosing = false
     @State private var nowPlayingArtworkData: Data?
@@ -59,7 +57,6 @@ struct NowPlayingView: View {
                     accentColor: artworkTint,
                     isPaused: isClosing || dragOffset > 0
                 )
-                .opacity(bleedVisible ? 1 : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .gesture(dismissGesture(height: geometry.size.height))
@@ -140,10 +137,6 @@ struct NowPlayingView: View {
         .onAppear {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.88).delay(0.04)) {
                 artworkVisible = true
-            }
-            // Starts once the opening spring has nearly settled.
-            withAnimation(.easeInOut(duration: 0.8).delay(0.45)) {
-                bleedVisible = true
             }
         }
         .task(id: audioManager.currentTrack?.id) {

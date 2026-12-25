@@ -22,7 +22,7 @@ struct ReleaseNotes {
             ]),
             Section(title: "Improved", icon: "arrow.up.circle", items: [
                 "The artwork responds to Play/Pause without the earlier pause",
-                "Artwork colours fade in after Now Playing opens"
+                "Now Playing opens with a soft blue tint that blends into the artwork colours"
             ]),
             Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
                 "The Continue button on this screen is now readable in Dark Mode"
