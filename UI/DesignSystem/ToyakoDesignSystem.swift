@@ -67,12 +67,14 @@ struct ToyakoPrimaryButtonStyle: ButtonStyle {
 }
 
 struct ToyakoSecondaryButtonStyle: ButtonStyle {
+    var horizontalPadding: CGFloat = 20
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(ToyakoDesign.Typography.button)
             .foregroundStyle(.primary)
             .frame(minHeight: ToyakoDesign.Metrics.largeControlHeight)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, horizontalPadding)
             .background(.thinMaterial, in: Capsule())
             .overlay {
                 Capsule()

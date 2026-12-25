@@ -395,12 +395,24 @@ private struct HomeActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+            Group {
+                if ToyakoDevice.isPhone {
+                    // Three buttons share a narrow row, so stack the icon
+                    // above the title to leave the title the full width.
+                    VStack(spacing: 4) {
+                        Image(systemName: systemImage)
+                        Text(title)
+                    }
+                    .padding(.vertical, 8)
+                } else {
+                    Label(title, systemImage: systemImage)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(ToyakoSecondaryButtonStyle())
+        .buttonStyle(ToyakoSecondaryButtonStyle(horizontalPadding: ToyakoDevice.isPhone ? 8 : 20))
     }
 }
 
