@@ -536,7 +536,7 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func playbackControls(compact: Bool = false) -> some View {
-        HStack(spacing: compact ? 30 : 36) {
+        HStack(spacing: ToyakoDevice.isPhone ? 10 : (compact ? 14 : 20)) {
             if compact {
                 repeatButton
             } else {
@@ -567,6 +567,8 @@ struct NowPlayingView: View {
                 .foregroundStyle(
                     audioManager.isShuffle ? Color.primary : Color.primary.opacity(0.34)
                 )
+                .frame(width: 44, height: 56)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -582,6 +584,8 @@ struct NowPlayingView: View {
                         ? Color.primary
                         : Color.primary.opacity(0.34)
                 )
+                .frame(width: 44, height: 56)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -604,6 +608,8 @@ struct NowPlayingView: View {
                     .spring(response: 0.22, dampingFraction: 0.58),
                     value: previousPressed
                 )
+                .frame(width: 56, height: 64)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -636,6 +642,8 @@ struct NowPlayingView: View {
                     .spring(response: 0.22, dampingFraction: 0.58),
                     value: nextPressed
                 )
+                .frame(width: 56, height: 64)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
