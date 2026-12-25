@@ -396,6 +396,8 @@ private struct HomeActionButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(ToyakoSecondaryButtonStyle())

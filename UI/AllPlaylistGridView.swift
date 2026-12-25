@@ -12,7 +12,7 @@ struct AllPlaylistsGridView: View {
     @State private var playlistPendingDeletion: Playlist?
 
     private let columns = [
-        GridItem(.adaptive(minimum: 180), spacing: 18)
+        GridItem(.adaptive(minimum: ToyakoDevice.isPhone ? 150 : 180), spacing: 18)
     ]
 
     private var bleedArtworkURL: URL? {

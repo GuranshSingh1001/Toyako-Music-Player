@@ -27,7 +27,8 @@ struct ToyakoPreferences {
             translationKey: false,
             automaticArtistArtworkKey: false,
             bleedingEffectKey: true,
-            libraryArtworkSizeKey: 180.0,
+            // Small enough for two columns on iPhone.
+            libraryArtworkSizeKey: UIDevice.current.userInterfaceIdiom == .phone ? 130.0 : 180.0,
             appearanceKey: "system",
             liquidGlassKey: true
         ])

@@ -310,7 +310,8 @@ private struct AlbumDetailHero: View {
 
     private var compactHero: some View {
         let contentWidth = max(0, availableWidth - (ToyakoDesign.Metrics.screenHorizontal * 2))
-        let artworkSize = CGFloat(libraryArtworkSize)
+        // The grid's cover size is small on iPhone; the album page gets a bigger one.
+        let artworkSize = ToyakoDevice.isPhone ? min(260, contentWidth) : CGFloat(libraryArtworkSize)
 
         let heroWidth = min(520, contentWidth)
         let buttonWidth = min(430, contentWidth)

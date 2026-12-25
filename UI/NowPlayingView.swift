@@ -98,7 +98,7 @@ struct NowPlayingView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 10)
-                .padding(.top, 8)
+                .padding(.top, max(8, ToyakoDevice.phoneSafeArea.top))
             }
             .overlay(alignment: .topTrailing) {
                 if !isCompact {
@@ -191,10 +191,11 @@ struct NowPlayingView: View {
         // the artwork could claim space needed by the controls, making the
         // default artwork surface sit lower than the lyrics surface.
         let fixedBottomArea: CGFloat = 360
-        let topInset: CGFloat = 72
+        let safeArea = ToyakoDevice.phoneSafeArea
+        let topInset = max(72, safeArea.top + 56)
         let artworkSize = min(
             availableWidth,
-            max(220, geometry.size.height - topInset - fixedBottomArea)
+            max(220, geometry.size.height - topInset - safeArea.bottom - fixedBottomArea)
         )
 
         return VStack(spacing: 0) {
@@ -243,6 +244,7 @@ struct NowPlayingView: View {
         }
         .padding(.horizontal, horizontalInset)
         .padding(.top, topInset)
+        .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 

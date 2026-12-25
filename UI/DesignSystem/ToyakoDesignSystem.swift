@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Toyako Design System
 
@@ -200,6 +201,18 @@ extension View {
 
 // MARK: - Consistent image sizes
 
+enum ToyakoDevice {
+    static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    /// Now Playing draws edge to edge, so on iPhone it has to keep clear of
+    /// the Dynamic Island and home indicator itself. Zero on iPad.
+    static var phoneSafeArea: UIEdgeInsets {
+        guard isPhone else { return .zero }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets ?? .zero
+    }
+}
+
 enum ToyakoArtworkSize {
     static let row: CGFloat = 44
     static let compactRow: CGFloat = 48
@@ -207,7 +220,7 @@ enum ToyakoArtworkSize {
     // One fixed square artwork size is shared by the main library and Home.
     // Keeping this independent from the window width prevents artwork from
     // growing/shrinking during Stage Manager or split-view resizing.
-    static let libraryArtwork: CGFloat = 180
+    static let libraryArtwork: CGFloat = UIDevice.current.userInterfaceIdiom == .phone ? 130 : 180
     static let libraryCardWidth: CGFloat = libraryArtwork + 24
     static let homeCard: CGFloat = libraryArtwork
     static let albumCard: CGFloat = libraryArtwork
