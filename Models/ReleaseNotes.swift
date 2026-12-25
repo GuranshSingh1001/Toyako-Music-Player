@@ -17,7 +17,8 @@ struct ReleaseNotes {
         version: "2.2.5",
         sections: [
             Section(title: "New", icon: "sparkles", items: [
-                "iPhone support"
+                "iPhone support",
+                "Import .lrc and .ttml lyric files from inside the app"
             ]),
             Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
                 "The Continue button on this screen is now readable in Dark Mode"

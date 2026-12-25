@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import Foundation
 import SwiftUI
 import AVFoundation
@@ -1183,6 +1184,11 @@ class LocalLibrary:
 
             self.reloadFiles()
 
+            // Show newly imported lyrics for the song already playing.
+            if urls.contains(where: { self.isLyricsFile($0) }) {
+                NotificationCenter.default.post(name: .toyakoLyricsImported, object: nil)
+            }
+
             if importedCount > 0 {
 
                 self.statusMessage =
@@ -1222,7 +1228,12 @@ class LocalLibrary:
         var importedCount =
             0
 
-        for sourceURL in urls {
+        // Songs first, so lyrics picked in the same batch can find them.
+        let orderedURLs =
+            urls.filter { !isLyricsFile($0) }
+            + urls.filter { isLyricsFile($0) }
+
+        for sourceURL in orderedURLs {
 
             let accessing =
                 sourceURL
@@ -1235,6 +1246,13 @@ class LocalLibrary:
                     sourceURL
                         .stopAccessingSecurityScopedResource()
                 }
+            }
+
+            if isLyricsFile(sourceURL) {
+                if importLyrics(sourceURL, into: musicDirectory, fileManager: fileManager) {
+                    importedCount += 1
+                }
+                continue
             }
 
             do {
@@ -1296,6 +1314,50 @@ class LocalLibrary:
         }
 
         return importedCount
+    }
+
+    nonisolated
+    private func isLyricsFile(_ url: URL) -> Bool {
+        ["lrc", "ttml"].contains(url.pathExtension.lowercased())
+    }
+
+    /// Lyrics are matched to a song by file name, so they go next to the
+    /// song (even in a subfolder) and replace older lyrics instead of being
+    /// renamed to "Song 2.lrc".
+    nonisolated
+    private func importLyrics(
+        _ source: URL,
+        into musicDirectory: URL,
+        fileManager: FileManager
+    ) -> Bool {
+        let name = source.deletingPathExtension().lastPathComponent
+        var destination = musicDirectory.appendingPathComponent(name)
+
+        if let enumerator = fileManager.enumerator(
+            at: musicDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            while let url = enumerator.nextObject() as? URL {
+                let songName = url.deletingPathExtension().lastPathComponent
+                guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true,
+                      songName.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                else { continue }
+
+                destination = url.deletingPathExtension()
+                break
+            }
+        }
+
+        destination.appendPathExtension(source.pathExtension.lowercased())
+
+        do {
+            let data = try Data(contentsOf: source)
+            try data.write(to: destination, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     nonisolated
@@ -2260,4 +2322,8 @@ class LocalLibrary:
             )
         }
     }
+}
+
+extension Notification.Name {
+    static let toyakoLyricsImported = Notification.Name("Toyako.LyricsImported")
 }

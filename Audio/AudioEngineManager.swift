@@ -56,6 +56,7 @@ class AudioEngineManager: ObservableObject {
     private var appForegroundObserverToken: NSObjectProtocol?
     private var remoteCommandTargets: [(command: MPRemoteCommand, token: Any)] = []
     private var routeChangeObserverToken: NSObjectProtocol?
+    private var lyricsImportObserverToken: NSObjectProtocol?
     private var wasPlayingBeforeInterruption = false
 
     private var lastPersistedTime:
@@ -148,6 +149,7 @@ class AudioEngineManager: ObservableObject {
         setupRemoteControls()
         setupInterruptionHandling()
         setupRouteChangeHandling()
+        setupLyricsImportHandling()
         setupApplicationLifecycleHandling()
     }
 
@@ -1956,6 +1958,20 @@ class AudioEngineManager: ObservableObject {
     }
 
 
+    // MARK: - Lyrics Import
+
+    private func setupLyricsImportHandling() {
+        lyricsImportObserverToken = NotificationCenter.default.addObserver(
+            forName: .toyakoLyricsImported,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, let track = self.currentTrack else { return }
+            self.loadLyrics(for: track)
+        }
+    }
+
+
     // MARK: - Route Changes
 
     private func setupRouteChangeHandling() {
@@ -2249,6 +2265,9 @@ class AudioEngineManager: ObservableObject {
 
         if let interruptionObserverToken {
             NotificationCenter.default.removeObserver(interruptionObserverToken)
+        }
+        if let lyricsImportObserverToken {
+            NotificationCenter.default.removeObserver(lyricsImportObserverToken)
         }
         if let routeChangeObserverToken {
             NotificationCenter.default.removeObserver(routeChangeObserverToken)
