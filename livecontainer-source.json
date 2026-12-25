@@ -13,6 +13,13 @@
       "localizedDescription": "Your music. Your device. No internet required. Toyako is an iOS music player designed for your local music library.",
       "versions": [
         {
+          "version": "2.2.5",
+          "date": "2026-12-25T11:49:24Z",
+          "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.5/Toyako.ipa",
+          "size": 2055510,
+          "localizedDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.4...v2.2.5\r\n\r\n## What's New\r\n\r\n- iPhone support\r\n- Import .lrc and .ttml lyric files from inside the app\r\n\r\n## Improved\r\n\r\n- The artwork responds to Play/Pause without the earlier pause\r\n- Now Playing opens with a soft blue tint that blends into the artwork colours\r\n\r\n## Fixed\r\n\r\n- The Continue button on the What's New screen is now readable in Dark Mode\r\n"
+        },
+        {
           "version": "2.2.4",
           "date": "2026-12-24T14:02:42Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.4/Toyako.ipa",
@@ -56,11 +63,11 @@
         }
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-      "version": "2.2.4",
-      "versionDate": "2026-12-24T14:02:42Z",
-      "versionDescription": "## What's Changed\r\n* Update to v2.2.4 by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/18\r\n\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.3...v2.2.4\r\n\r\n## What's New\r\n\r\n- Flow lyrics animation, now the default, with word-by-word highlighting for word-synced lyrics and full-line highlighting for others\r\n- Word-synced (TTML) lyrics in Toyako Remote\r\n- Toyako Remote follows your app's lyric style, glow, text size and spacing\r\n- A What's New screen after each update\r\n\r\n## Improved\r\n\r\n- Smoother opening and closing of Now Playing, with artwork colours appearing as it opens\r\n- Smoother play/pause and artwork grow/shrink animations\r\n- Smoother mini player animations\r\n- Smoother lyric animation and line changes\r\n- Smoother, faster lyrics in Toyako Remote, with the same look on phone and desktop\r\n- Better lyric spacing and centred artwork in Toyako Remote\r\n\r\n## Fixed\r\n\r\n- Scrolling lyrics no longer closes Now Playing\r\n- Auto-scroll now pauses briefly while you scroll lyrics yourself\r\n- Volume slider stays in closer sync with the iPad volume\r\n- Smoother volume control in Toyako Remote\r\n- Playback shows as paused when headphones disconnect\r\n- Controls no longer shift when switching between artwork and lyrics in Toyako Remote\r\n\r\n## Removed\r\n\r\n- Smooth lyrics style (anyone using it moves to Dynamic)\r\n\r\n## What's Changed\r\n* Update to v2.2.4 by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/18\r\n\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.3...v2.2.4",
-      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.4/Toyako.ipa",
-      "size": 2048052
+      "version": "2.2.5",
+      "versionDate": "2026-12-25T11:49:24Z",
+      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.4...v2.2.5\r\n\r\n## What's New\r\n\r\n- iPhone support\r\n- Import .lrc and .ttml lyric files from inside the app\r\n\r\n## Improved\r\n\r\n- The artwork responds to Play/Pause without the earlier pause\r\n- Now Playing opens with a soft blue tint that blends into the artwork colours\r\n\r\n## Fixed\r\n\r\n- The Continue button on the What's New screen is now readable in Dark Mode\r\n",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.5/Toyako.ipa",
+      "size": 2055510
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
