@@ -1589,7 +1589,9 @@ struct SystemVolumeSlider: View {
                         }
                 )
             }
-            .frame(height: 20)
+            // A taller touch area that takes up the same layout space.
+            .frame(height: 44)
+            .padding(.vertical, -12)
             .transaction { $0.disablesAnimations = false }
             .animation(.linear(duration: 0.16), value: shownVolume)
 
@@ -1633,6 +1635,7 @@ private struct SystemVolumeBridge: UIViewRepresentable {
         view.showsRouteButton = false
         view.showsVolumeSlider = true
 
+        context.coordinator.volumeView = view
         if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
             context.coordinator.slider = slider
             slider.value = AVAudioSession.sharedInstance().outputVolume
@@ -1654,6 +1657,7 @@ private struct SystemVolumeBridge: UIViewRepresentable {
     final class Coordinator: NSObject {
         var value: Binding<Float>
         weak var slider: UISlider?
+        weak var volumeView: MPVolumeView?
         private var volumeObservation: NSKeyValueObservation?
         private var remoteVolumeObserver: NSObjectProtocol?
 
@@ -1690,6 +1694,11 @@ private struct SystemVolumeBridge: UIViewRepresentable {
 
         func setSystemVolume(_ volume: Float) {
             let clamped = min(1, max(0, volume))
+            // The system slider is not always there yet when the view is
+            // created, so look for it again when it is first needed.
+            if slider == nil {
+                slider = volumeView?.subviews.compactMap({ $0 as? UISlider }).first
+            }
             guard let slider else { return }
 
             // MPVolumeView exposes the system-output slider through a UISlider.
