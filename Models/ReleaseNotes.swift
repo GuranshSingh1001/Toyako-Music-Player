@@ -25,7 +25,8 @@ struct ReleaseNotes {
                 "Now Playing follows Light and Dark Mode, blending into the artwork colours"
             ]),
             Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
-                "The Continue button on this screen is now readable in Dark Mode"
+                "The Continue button on this screen is now readable in Dark Mode",
+                "Changing the theme updates Settings straight away"
             ])
         ]
     )

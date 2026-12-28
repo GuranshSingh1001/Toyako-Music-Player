@@ -58,7 +58,9 @@ struct OfflineMusicApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)
+                .onChange(of: appearance, initial: true) { _, value in
+                    AppAppearance(rawValue: value)?.apply()
+                }
                 .background(
                     AppSystemVolumeBridge(value: $systemVolume)
                         .frame(width: 1, height: 1)

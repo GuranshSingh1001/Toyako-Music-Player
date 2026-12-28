@@ -375,7 +375,9 @@ private struct ArtworkBleedPalette: Equatable {
     /// The same hues lifted to pastels so black text stays readable.
     /// The fallback palette becomes plain white.
     func pastel() -> ArtworkBleedPalette {
-        guard self != Self.fallback else {
+        // Compare only the blob colours: interpolate() rebuilds baseColor,
+        // which then no longer equals the original and let the blue through.
+        guard colors != Self.fallback.colors else {
             let white = PaletteColor(r: 1, g: 1, b: 1)
             return ArtworkBleedPalette(
                 colors: Array(repeating: white, count: 6),
