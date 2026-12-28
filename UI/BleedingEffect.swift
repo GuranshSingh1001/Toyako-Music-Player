@@ -665,8 +665,10 @@ struct ArtworkBleedPageBackground: View {
                 .scaledToFill()
                 .frame(width: size.width * 1.18, height: size.height * 1.18)
                 .blur(radius: colorScheme == .dark ? 56 : 68)
-                .saturation(1.10)
-                .opacity(colorScheme == .dark ? 0.22 : 0.075)
+                .saturation(colorScheme == .dark ? 1.10 : 1.60)
+                // Lifts dark covers so Light Mode gets a pastel tint, not grey.
+                .brightness(colorScheme == .dark ? 0 : 0.45)
+                .opacity(colorScheme == .dark ? 0.22 : 0.24)
                 .scaleEffect(1.08)
 
             Image(uiImage: image)
@@ -674,8 +676,9 @@ struct ArtworkBleedPageBackground: View {
                 .scaledToFill()
                 .frame(width: size.width * 1.04, height: size.height * 1.04)
                 .blur(radius: colorScheme == .dark ? 88 : 100)
-                .saturation(1.05)
-                .opacity(colorScheme == .dark ? 0.13 : 0.045)
+                .saturation(colorScheme == .dark ? 1.05 : 1.50)
+                .brightness(colorScheme == .dark ? 0 : 0.45)
+                .opacity(colorScheme == .dark ? 0.13 : 0.12)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -703,8 +706,11 @@ struct ArtworkBleedPageBackground: View {
 
                         // One persistent veil above the complete artwork
                         // crossfade. It never participates in image animation.
-                        Color.black.opacity(0.40)
-                            .allowsHitTesting(false)
+                        // Dark Mode only: over white it turns the page grey.
+                        if colorScheme == .dark {
+                            Color.black.opacity(0.40)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }

@@ -40,6 +40,7 @@ struct NowPlayingView: View {
     @State private var systemVolume: Float = AVAudioSession.sharedInstance().outputVolume
 
     @AppStorage(ToyakoPreferences.showAudioInfoKey) private var showAudioInfo = true
+    @AppStorage(ToyakoPreferences.bleedingEffectKey) private var bleedingEffect = true
 
     var body: some View {
         GeometryReader { geometry in
@@ -176,8 +177,9 @@ struct NowPlayingView: View {
                 dragOffset = 0
             }
         }
-        // Keep the full Now Playing screen visually independent from the library theme.
-        .environment(\.colorScheme, .dark)
+        // The artwork bleed is designed for light-on-dark. Without it, follow
+        // the app appearance so Light Mode gets a white page and black text.
+        .environment(\.colorScheme, bleedingEffect ? .dark : colorScheme)
     }
 
     // MARK: - Compact Now Playing
@@ -255,7 +257,7 @@ struct NowPlayingView: View {
             } label: {
                 Image(systemName: activeSurface == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(activeSurface == .lyrics ? Color.black : Color.primary.opacity(0.9))
+                    .foregroundStyle(activeSurface == .lyrics ? Color(uiColor: .systemBackground) : Color.primary.opacity(0.9))
                     .frame(width: 48, height: 48)
                     .background {
                         Circle()
@@ -276,7 +278,7 @@ struct NowPlayingView: View {
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(activeSurface == .queue ? Color.black : Color.primary.opacity(0.9))
+                    .foregroundStyle(activeSurface == .queue ? Color(uiColor: .systemBackground) : Color.primary.opacity(0.9))
                     .frame(width: 48, height: 48)
                     .background {
                         Circle()
