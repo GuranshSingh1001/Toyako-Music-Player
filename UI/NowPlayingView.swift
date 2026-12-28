@@ -40,7 +40,6 @@ struct NowPlayingView: View {
     @State private var systemVolume: Float = AVAudioSession.sharedInstance().outputVolume
 
     @AppStorage(ToyakoPreferences.showAudioInfoKey) private var showAudioInfo = true
-    @AppStorage(ToyakoPreferences.bleedingEffectKey) private var bleedingEffect = true
 
     var body: some View {
         GeometryReader { geometry in
@@ -177,9 +176,6 @@ struct NowPlayingView: View {
                 dragOffset = 0
             }
         }
-        // The artwork bleed is designed for light-on-dark. Without it, follow
-        // the app appearance so Light Mode gets a white page and black text.
-        .environment(\.colorScheme, bleedingEffect ? .dark : colorScheme)
     }
 
     // MARK: - Compact Now Playing

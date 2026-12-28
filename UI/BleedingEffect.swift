@@ -45,9 +45,12 @@ struct ColorfulArtworkBleedBackground: View {
                     //
                     // We do NOT stack the old and new cloudy fields. This is what
                     // prevents bright artwork from causing a transition flash.
+                    // Light Mode blends between pastel versions, so it opens
+                    // white instead of passing through the dark blue fallback.
+                    let isLight = colorScheme == .light
                     let palette = ArtworkBleedPalette.interpolate(
-                        from: currentPalette,
-                        to: targetPalette,
+                        from: isLight ? currentPalette.pastel() : currentPalette,
+                        to: isLight ? targetPalette.pastel() : targetPalette,
                         progress: progress
                     )
 
@@ -367,6 +370,40 @@ private struct ArtworkBleedPalette: Equatable {
         return result
     }
 
+    // MARK: Light Mode
+
+    /// The same hues lifted to pastels so black text stays readable.
+    /// The fallback palette becomes plain white.
+    func pastel() -> ArtworkBleedPalette {
+        guard self != Self.fallback else {
+            let white = PaletteColor(r: 1, g: 1, b: 1)
+            return ArtworkBleedPalette(
+                colors: Array(repeating: white, count: 6),
+                baseColor: white.swiftColor
+            )
+        }
+
+        func lift(_ color: PaletteColor, saturation scale: CGFloat, brightness: CGFloat) -> PaletteColor {
+            var h: CGFloat = 0
+            var s: CGFloat = 0
+            var v: CGFloat = 0
+            var a: CGFloat = 0
+            color.uiColor.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+
+            var r: CGFloat = 0
+            var g: CGFloat = 0
+            var b: CGFloat = 0
+            UIColor(hue: h, saturation: min(s * scale, 0.50), brightness: brightness, alpha: 1)
+                .getRed(&r, green: &g, blue: &b, alpha: &a)
+            return PaletteColor(r: Double(r), g: Double(g), b: Double(b))
+        }
+
+        return ArtworkBleedPalette(
+            colors: colors.map { lift($0, saturation: 0.90, brightness: 0.94) },
+            baseColor: lift(baseRGB, saturation: 0.25, brightness: 0.98).swiftColor
+        )
+    }
+
     // MARK: Extraction
 
     static func extract(from data: Data?) -> ArtworkBleedPalette {
@@ -665,10 +702,10 @@ struct ArtworkBleedPageBackground: View {
                 .scaledToFill()
                 .frame(width: size.width * 1.18, height: size.height * 1.18)
                 .blur(radius: colorScheme == .dark ? 56 : 68)
-                .saturation(colorScheme == .dark ? 1.10 : 1.60)
+                .saturation(colorScheme == .dark ? 1.10 : 1.80)
                 // Lifts dark covers so Light Mode gets a pastel tint, not grey.
-                .brightness(colorScheme == .dark ? 0 : 0.45)
-                .opacity(colorScheme == .dark ? 0.22 : 0.24)
+                .brightness(colorScheme == .dark ? 0 : 0.50)
+                .opacity(colorScheme == .dark ? 0.22 : 0.36)
                 .scaleEffect(1.08)
 
             Image(uiImage: image)
@@ -677,8 +714,8 @@ struct ArtworkBleedPageBackground: View {
                 .frame(width: size.width * 1.04, height: size.height * 1.04)
                 .blur(radius: colorScheme == .dark ? 88 : 100)
                 .saturation(colorScheme == .dark ? 1.05 : 1.50)
-                .brightness(colorScheme == .dark ? 0 : 0.45)
-                .opacity(colorScheme == .dark ? 0.13 : 0.12)
+                .brightness(colorScheme == .dark ? 0 : 0.50)
+                .opacity(colorScheme == .dark ? 0.13 : 0.18)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
