@@ -18,6 +18,8 @@ struct ReleaseNotes {
         sections: [
             Section(title: "New", icon: "sparkles", items: [
                 "iPhone support",
+                "Now Playing zooms open from the mini player",
+                "The artwork glides into place when you show lyrics or the queue",
                 "Import .lrc and .ttml lyric files from inside the app"
             ]),
             Section(title: "Improved", icon: "arrow.up.circle", items: [

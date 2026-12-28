@@ -56,6 +56,9 @@ struct ContentView: View {
     @State private var
         showWhatsNew = false
 
+    /// Links the mini player to Now Playing for the zoom transition.
+    @Namespace private var nowPlayingNamespace
+
     var body: some View {
         commandHandlingContent
             .onAppear {
@@ -71,22 +74,13 @@ struct ContentView: View {
 
         // MARK: - Now Playing
 
-        .overlay {
-            if showNowPlaying {
-                NowPlayingView(
-                    isPresented:
-                        $showNowPlaying,
+        .fullScreenCover(isPresented: $showNowPlaying) {
+            NowPlayingView(isPresented: $showNowPlaying)
+                .environmentObject(audioManager)
+                .environmentObject(audioManager.clock)
+                .navigationTransition(
+                    .zoom(sourceID: selectedCategory ?? .home, in: nowPlayingNamespace)
                 )
-                .ignoresSafeArea(.all)
-                // Slide up to open, matching the slide down on close.
-                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .opacity))
-                // NowPlayingView owns its dismissal animation by moving its
-                // own surface off-screen. Do not apply a second parent removal
-                // transition here: on Home, that extra transition forces the
-                // large nested ScrollView/LazyVStack hierarchy to be reconciled
-                // while the full-screen player is already animating away.
-                .zIndex(100)
-            }
         }
 
         // MARK: - Import
@@ -223,11 +217,11 @@ struct ContentView: View {
             showNowPlaying = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandImportSongs)) { _ in
-            showFilePicker = true
+            presentOverPlayer { showFilePicker = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNewPlaylist)) { _ in
             newPlaylistName = ""
-            showNewPlaylistAlert = true
+            presentOverPlayer { showNewPlaylistAlert = true }
         }        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandToggleNowPlaying)) { _ in
             withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
                 showNowPlaying.toggle()
@@ -252,10 +246,10 @@ struct ContentView: View {
             showNowPlaying = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowQueue)) { _ in
-            showQueue = true
+            presentOverPlayer { showQueue = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandOpenSettings)) { _ in
-            showSettings = true
+            presentOverPlayer { showSettings = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNavigate)) { notification in
             guard let destination = notification.object as? String else { return }
@@ -283,26 +277,40 @@ struct ContentView: View {
         }
     }
 
+    /// Nothing below Now Playing can present while it covers the screen,
+    /// so close it first.
+    private func presentOverPlayer(_ present: @escaping @MainActor () -> Void) {
+        guard showNowPlaying else {
+            present()
+            return
+        }
+        showNowPlaying = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            present()
+        }
+    }
+
     private var mainTabView: some View {
         TabView(selection: $selectedCategory) {
             Tab("Home", systemImage: "house", value: LibraryCategory.home) {
-                tabDestination { homeContent }
+                tabDestination(.home) { homeContent }
             }
 
             Tab("Tracks", systemImage: "music.note", value: LibraryCategory.tracks) {
-                tabDestination { tabContent(for: .tracks) }
+                tabDestination(.tracks) { tabContent(for: .tracks) }
             }
 
             Tab("Albums", systemImage: "square.stack", value: LibraryCategory.albums) {
-                tabDestination { tabContent(for: .albums) }
+                tabDestination(.albums) { tabContent(for: .albums) }
             }
 
             Tab("Artists", systemImage: "music.mic", value: LibraryCategory.artists) {
-                tabDestination { tabContent(for: .artists) }
+                tabDestination(.artists) { tabContent(for: .artists) }
             }
 
             Tab("Playlists", systemImage: "square.grid.2x2", value: LibraryCategory.allPlaylists) {
-                tabDestination { tabContent(for: .allPlaylists) }
+                tabDestination(.allPlaylists) { tabContent(for: .allPlaylists) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -311,6 +319,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func tabDestination<Content: View>(
+        _ category: LibraryCategory,
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
@@ -356,6 +365,9 @@ struct ContentView: View {
                     .toyakoAdaptiveGlass(in: Capsule())
                     .overlay { Capsule().stroke(ToyakoDesign.Color.divider, lineWidth: 1) }
                     .frame(width: playerWidth)
+                    .matchedTransitionSource(id: category, in: nowPlayingNamespace) {
+                        $0.clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, bottomInset)
                 }

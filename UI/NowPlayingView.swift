@@ -4,12 +4,27 @@ import AVFoundation
 import MediaPlayer
 import Translation
 
+private enum ArtworkSlot: Hashable {
+    case large
+    case thumbnail
+}
+
+private struct ArtworkSlotKey: PreferenceKey {
+    static var defaultValue: [ArtworkSlot: Anchor<CGRect>] { [:] }
+
+    static func reduce(
+        value: inout [ArtworkSlot: Anchor<CGRect>],
+        nextValue: () -> [ArtworkSlot: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 struct NowPlayingView: View {
     @Binding var isPresented: Bool
     @EnvironmentObject var audioManager: AudioEngineManager
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var dragOffset: CGFloat = 0
     @State private var previousPressed = false
     @State private var nextPressed = false
     private enum PlayerSurface {
@@ -23,17 +38,6 @@ struct NowPlayingView: View {
     @State private var isPreparingQueue = false
     @State private var queueArtworkCache: [URL: Data] = [:]
 
-    // The panel itself slides up via ContentView's `.move(edge: .bottom)`
-    // transition. That transition is driven by a parent `withAnimation`,
-    // but LazyArtwork loads its image asynchronously via `.task`, so on
-    // first appearance the artwork was popping straight into its final
-    // spot the instant its data loaded — instead of traveling with the
-    // rest of the sheet. Driving an explicit offset/opacity off this flag
-    // (set true in .onAppear, below) makes the artwork visibly slide up
-    // and fade in together with the panel every time it opens.
-    @State private var artworkVisible = false
-    // The background holds still while the panel is closing.
-    @State private var isClosing = false
     @State private var nowPlayingArtworkData: Data?
     @State private var artworkTint: Color = .black
     @State private var audioFormatInfo: AudioFormatInfo?
@@ -54,12 +58,9 @@ struct NowPlayingView: View {
 
                 ColorfulArtworkBleedBackground(
                     artworkData: nowPlayingArtworkData,
-                    accentColor: artworkTint,
-                    isPaused: isClosing || dragOffset > 0
+                    accentColor: artworkTint
                 )
                 .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .gesture(dismissGesture(height: geometry.size.height))
 
                 if isCompact {
                     compactNowPlayingLayout(geometry: geometry)
@@ -67,8 +68,6 @@ struct NowPlayingView: View {
                     HStack(spacing: geometry.size.width * 0.035) {
                         artworkPane(maxHeight: geometry.size.height * 0.48)
                             .frame(width: geometry.size.width * 0.35)
-                            .contentShape(Rectangle())
-                            .gesture(dismissGesture(height: geometry.size.height))
 
                         Group {
                             if activeSurface == .queue {
@@ -88,7 +87,7 @@ struct NowPlayingView: View {
             .animation(.smooth(duration: 0.38), value: audioManager.currentTrack?.id)
             .overlay(alignment: .topLeading) {
                 Button {
-                    close(height: geometry.size.height)
+                    isPresented = false
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 18, weight: .bold))
@@ -127,18 +126,8 @@ struct NowPlayingView: View {
                     .padding(.top, 8)
                 }
             }
-            .scaleEffect(
-                1 - min(max(dragOffset / max(geometry.size.height, 1), 0), 1) * 0.045,
-                anchor: .center
-            )
-            .offset(y: dragOffset)
         }
         .ignoresSafeArea()
-        .onAppear {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.88).delay(0.04)) {
-                artworkVisible = true
-            }
-        }
         .task(id: audioManager.currentTrack?.id) {
             guard let url = audioManager.currentTrack?.url else {
                 nowPlayingArtworkData = nil
@@ -171,11 +160,6 @@ struct NowPlayingView: View {
                 audioFormatInfo = loadedFormat
             }
         }
-        .onChange(of: isPresented) { _, presented in
-            if presented {
-                dragOffset = 0
-            }
-        }
     }
 
     // MARK: - Compact Now Playing
@@ -205,27 +189,19 @@ struct NowPlayingView: View {
                     // moves into the compact track-information row below.
                     lyricsPane(compact: true)
                 } else {
-                    artwork(maxHeight: artworkSize)
+                    Color.clear
                         .frame(width: artworkSize, height: artworkSize)
+                        .anchorPreference(key: ArtworkSlotKey.self, value: .bounds) {
+                            [.large: $0]
+                        }
                 }
             }
             // Let the active surface use the available space above the track
             // row. Lyrics and queue stay scrollable while track info and
             // playback controls remain grouped together below.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            // Swipe to close only on the artwork. On lyrics and queue a
-            // vertical drag belongs to their scroll views.
-            .simultaneousGesture(
-                dismissGesture(height: geometry.size.height),
-                including: activeSurface == .artwork ? .all : .subviews
-            )
-
-            // The track row can always be swiped down to close.
             trackInformation(showsArtworkThumbnail: activeSurface != .artwork)
                 .padding(.top, activeSurface != .artwork ? 14 : 20)
-                .contentShape(Rectangle())
-                .gesture(dismissGesture(height: geometry.size.height))
 
             NowPlayingScrubber()
             .padding(.top, 8)
@@ -244,6 +220,41 @@ struct NowPlayingView: View {
         .padding(.top, topInset)
         .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
+            travellingArtwork(slots: slots, fullSize: artworkSize)
+        }
+        .animation(.smooth(duration: 0.42), value: activeSurface)
+    }
+
+    /// One image that glides between the large slot and the thumbnail slot,
+    /// so switching to lyrics or the queue never makes it jump.
+    private func travellingArtwork(
+        slots: [ArtworkSlot: Anchor<CGRect>],
+        fullSize: CGFloat
+    ) -> some View {
+        GeometryReader { proxy in
+            let isLarge = activeSurface == .artwork
+            if let track = audioManager.currentTrack,
+               let anchor = slots[isLarge ? .large : .thumbnail] {
+                let slot = proxy[anchor]
+                let size = max(fullSize, 1)
+                let shrink = slot.width / size
+                let paused: CGFloat = isLarge && !audioManager.isPlaying ? 0.70 : 1
+
+                LazyArtwork(
+                    url: track.url,
+                    size: size,
+                    // Scaled with the image, so divide to keep 8pt when small.
+                    cornerRadius: isLarge ? 12 : ToyakoDesign.Metrics.artworkSmallRadius / max(shrink, 0.01),
+                    initialData: nowPlayingArtworkData
+                )
+                .scaleEffect(shrink * paused)
+                .position(x: slot.midX, y: slot.midY)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: audioManager.isPlaying)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var compactBottomActions: some View {
@@ -400,41 +411,6 @@ struct NowPlayingView: View {
 
     // MARK: - Presentation
 
-    private func close(height: CGFloat) {
-        isClosing = true
-
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
-            dragOffset = height
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
-            isPresented = false
-        }
-    }
-
-    private func dismissGesture(height: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { value in
-                guard value.translation.height > 0,
-                      abs(value.translation.height) > abs(value.translation.width)
-                else { return }
-
-                dragOffset = value.translation.height
-            }
-            .onEnded { value in
-                let translation = value.translation.height
-                let predicted = value.predictedEndTranslation.height
-
-                if translation > 110 || predicted > 280 {
-                    close(height: height)
-                } else {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                        dragOffset = 0
-                    }
-                }
-            }
-    }
-
     // MARK: - Artwork Pane
 
     private func artworkPane(maxHeight: CGFloat) -> some View {
@@ -461,9 +437,6 @@ struct NowPlayingView: View {
     private func artwork(maxHeight: CGFloat) -> some View {
         Group {
             if let track = audioManager.currentTrack {
-                // Keep the artwork in the Now Playing hierarchy so it enters
-                // together with the panel's bottom-to-top presentation. There is
-                // deliberately no shared geometry/hero transition with the mini-player.
                 LazyArtwork(url: track.url, size: min(maxHeight, 520), cornerRadius: 12)
                     .frame(maxHeight: maxHeight)
                     // Preserve the original Now Playing interaction: when
@@ -481,27 +454,18 @@ struct NowPlayingView: View {
                     .frame(maxHeight: maxHeight)
             }
         }
-        // See `artworkVisible` above: gives the artwork its own explicit
-        // bottom-to-top travel + fade so it visibly moves with the panel
-        // instead of appearing to sit fixed in place while everything
-        // else slides past it.
-        .offset(y: artworkVisible ? 0 : 60)
-        .opacity(artworkVisible ? 1 : 0)
     }
 
     // MARK: - Track Information
 
     private func trackInformation(showsArtworkThumbnail: Bool) -> some View {
         HStack(spacing: 12) {
-            if showsArtworkThumbnail, let track = audioManager.currentTrack {
-                LazyArtwork(
-                    url: track.url,
-                    size: 58,
-                    cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius
-                )
-                .frame(width: 58, height: 58)
-                .accessibilityHidden(true)
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            if showsArtworkThumbnail, audioManager.currentTrack != nil {
+                Color.clear
+                    .frame(width: 58, height: 58)
+                    .anchorPreference(key: ArtworkSlotKey.self, value: .bounds) {
+                        [.thumbnail: $0]
+                    }
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -527,7 +491,7 @@ struct NowPlayingView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.22), value: audioManager.currentTrack?.id)
-        .animation(.easeInOut(duration: 0.18), value: showsArtworkThumbnail)
+        .animation(.smooth(duration: 0.42), value: showsArtworkThumbnail)
     }
 
     // MARK: - Playback Controls

@@ -77,9 +77,6 @@ struct MiniPlayerView: View {
     @ViewBuilder
     private var artwork: some View {
         if let track = audioManager.currentTrack {
-            // The mini-player artwork remains independent from Now Playing.
-            // Opening Now Playing uses one consistent bottom-to-top presentation
-            // rather than a shared hero/matched-geometry transition.
             LazyArtwork(url: track.url, size: ToyakoArtworkSize.row, cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius)
         } else {
             RoundedRectangle(cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius, style: .continuous)
