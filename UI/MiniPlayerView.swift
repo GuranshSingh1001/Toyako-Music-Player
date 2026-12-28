@@ -5,12 +5,29 @@ struct MiniPlayerView: View {
     @EnvironmentObject var audioManager: AudioEngineManager
     let isNowPlayingPresented: Bool
     let onOpenNowPlaying: () -> Void
+    /// Reports the cover's on-screen frame and image for the open animation.
+    let onArtworkChange: (CGRect?, Data?) -> Void
+
+    @State private var artworkFrame: CGRect = .zero
+    @State private var artworkData: Data?
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: onOpenNowPlaying) {
+            Button {
+                // Report again on tap, in case another tab reported last.
+                onArtworkChange(artworkFrame, artworkData)
+                onOpenNowPlaying()
+            } label: {
                 HStack(spacing: 12) {
                     artwork
+                        .onGeometryChange(for: CGRect.self) { proxy in
+                            proxy.frame(in: .global)
+                        } action: { frame in
+                            artworkFrame = frame
+                            onArtworkChange(frame, nil)
+                        }
+                        // Now Playing is showing this cover while it is open.
+                        .opacity(isNowPlayingPresented ? 0 : 1)
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(audioManager.currentTrack?.title ?? "Not Playing")
@@ -72,11 +89,21 @@ struct MiniPlayerView: View {
         // mini-player out. Keeping its content alive prevents the title, artist,
         // artwork and progress bar from going blank when Now Playing closes.
         .allowsHitTesting(!isNowPlayingPresented)
+        .task(id: audioManager.currentTrack?.url) {
+            guard let url = audioManager.currentTrack?.url else { return }
+            let loaded = await ArtworkStore.shared.data(for: url)
+            guard !Task.isCancelled else { return }
+            artworkData = loaded
+            onArtworkChange(nil, loaded)
+        }
     }
 
     @ViewBuilder
     private var artwork: some View {
         if let track = audioManager.currentTrack {
+            // The mini-player artwork remains independent from Now Playing.
+            // Opening Now Playing uses one consistent bottom-to-top presentation
+            // rather than a shared hero/matched-geometry transition.
             LazyArtwork(url: track.url, size: ToyakoArtworkSize.row, cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius)
         } else {
             RoundedRectangle(cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius, style: .continuous)

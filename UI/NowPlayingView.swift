@@ -25,6 +25,13 @@ struct NowPlayingView: View {
     @EnvironmentObject var audioManager: AudioEngineManager
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The mini player's cover in window coordinates; the artwork grows from
+    /// it when opening and shrinks back into it when closing.
+    private let sourceArtworkFrame: CGRect
+
+    @State private var expanded = false
+    @State private var isClosing = false
+    @State private var dragOffset: CGFloat = 0
     @State private var previousPressed = false
     @State private var nextPressed = false
     private enum PlayerSurface {
@@ -45,6 +52,12 @@ struct NowPlayingView: View {
 
     @AppStorage(ToyakoPreferences.showAudioInfoKey) private var showAudioInfo = true
 
+    init(isPresented: Binding<Bool>, sourceArtworkFrame: CGRect, initialArtworkData: Data?) {
+        _isPresented = isPresented
+        self.sourceArtworkFrame = sourceArtworkFrame
+        _nowPlayingArtworkData = State(initialValue: initialArtworkData)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let isLandscape = geometry.size.width > geometry.size.height
@@ -52,22 +65,33 @@ struct NowPlayingView: View {
             // Now Playing layout. In compact mode lyrics replace the artwork
             // instead of sharing the screen with it.
             let isCompact = !isLandscape || geometry.size.width < 760
+            let wideArtworkSize = min(geometry.size.height * 0.48, 520, geometry.size.width * 0.35)
+            let largeArtworkSize = isCompact ? compactArtworkSize(geometry: geometry) : wideArtworkSize
 
             ZStack {
-                Color(uiColor: .systemBackground).ignoresSafeArea()
+                ZStack {
+                    Color(uiColor: .systemBackground)
 
-                ColorfulArtworkBleedBackground(
-                    artworkData: nowPlayingArtworkData,
-                    accentColor: artworkTint
-                )
+                    ColorfulArtworkBleedBackground(
+                        artworkData: nowPlayingArtworkData,
+                        accentColor: artworkTint,
+                        isPaused: isClosing || dragOffset > 0
+                    )
+                }
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .gesture(dismissGesture)
+                .opacity(expanded ? 1 : 0)
 
+                Group {
                 if isCompact {
                     compactNowPlayingLayout(geometry: geometry)
                 } else {
                     HStack(spacing: geometry.size.width * 0.035) {
-                        artworkPane(maxHeight: geometry.size.height * 0.48)
+                        artworkPane(side: wideArtworkSize)
                             .frame(width: geometry.size.width * 0.35)
+                            .contentShape(Rectangle())
+                            .gesture(dismissGesture)
 
                         Group {
                             if activeSurface == .queue {
@@ -81,13 +105,15 @@ struct NowPlayingView: View {
                     .padding(.horizontal, 48)
                     .padding(.vertical, 24)
                 }
+                }
+                .opacity(expanded ? 1 : 0)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
             .animation(.smooth(duration: 0.38), value: audioManager.currentTrack?.id)
             .overlay(alignment: .topLeading) {
                 Button {
-                    isPresented = false
+                    close()
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 18, weight: .bold))
@@ -98,6 +124,7 @@ struct NowPlayingView: View {
                 .buttonStyle(.plain)
                 .padding(.leading, 10)
                 .padding(.top, max(8, ToyakoDevice.phoneSafeArea.top))
+                .opacity(expanded ? 1 : 0)
             }
             .overlay(alignment: .topTrailing) {
                 if !isCompact {
@@ -124,10 +151,25 @@ struct NowPlayingView: View {
                     }
                     .padding(.trailing, 10)
                     .padding(.top, 8)
+                    .opacity(expanded ? 1 : 0)
                 }
             }
+            .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
+                travellingArtwork(slots: slots, fullSize: largeArtworkSize)
+            }
+            .animation(.smooth(duration: 0.42), value: activeSurface)
+            .scaleEffect(
+                1 - min(max(dragOffset / max(geometry.size.height, 1), 0), 1) * 0.045,
+                anchor: .center
+            )
+            .offset(y: dragOffset)
         }
         .ignoresSafeArea()
+        .onAppear {
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) {
+                expanded = true
+            }
+        }
         .task(id: audioManager.currentTrack?.id) {
             guard let url = audioManager.currentTrack?.url else {
                 nowPlayingArtworkData = nil
@@ -164,9 +206,8 @@ struct NowPlayingView: View {
 
     // MARK: - Compact Now Playing
 
-    private func compactNowPlayingLayout(geometry: GeometryProxy) -> some View {
-        let horizontalInset: CGFloat = 32
-        let availableWidth = max(0, geometry.size.width - horizontalInset * 2)
+    private func compactArtworkSize(geometry: GeometryProxy) -> CGFloat {
+        let availableWidth = max(0, geometry.size.width - 64)
 
         // Reserve the complete lower control stack before sizing the artwork.
         // The previous 285pt estimate was too small on tall portrait iPads:
@@ -175,10 +216,18 @@ struct NowPlayingView: View {
         let fixedBottomArea: CGFloat = 360
         let safeArea = ToyakoDevice.phoneSafeArea
         let topInset = max(72, safeArea.top + 56)
-        let artworkSize = min(
+        return min(
             availableWidth,
             max(220, geometry.size.height - topInset - safeArea.bottom - fixedBottomArea)
         )
+    }
+
+    private func compactNowPlayingLayout(geometry: GeometryProxy) -> some View {
+        let horizontalInset: CGFloat = 32
+
+        let safeArea = ToyakoDevice.phoneSafeArea
+        let topInset = max(72, safeArea.top + 56)
+        let artworkSize = compactArtworkSize(geometry: geometry)
 
         return VStack(spacing: 0) {
             Group {
@@ -200,8 +249,19 @@ struct NowPlayingView: View {
             // row. Lyrics and queue stay scrollable while track info and
             // playback controls remain grouped together below.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // Swipe to close only on the artwork. On lyrics and queue a
+            // vertical drag belongs to their scroll views.
+            .simultaneousGesture(
+                dismissGesture,
+                including: activeSurface == .artwork ? .all : .subviews
+            )
+
+            // The track row can always be swiped down to close.
             trackInformation(showsArtworkThumbnail: activeSurface != .artwork)
                 .padding(.top, activeSurface != .artwork ? 14 : 20)
+                .contentShape(Rectangle())
+                .gesture(dismissGesture)
 
             NowPlayingScrubber()
             .padding(.top, 8)
@@ -220,36 +280,50 @@ struct NowPlayingView: View {
         .padding(.top, topInset)
         .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
-            travellingArtwork(slots: slots, fullSize: artworkSize)
-        }
-        .animation(.smooth(duration: 0.42), value: activeSurface)
     }
 
-    /// One image that glides between the large slot and the thumbnail slot,
-    /// so switching to lyrics or the queue never makes it jump.
+    /// One image for every position: the mini player, the large cover and the
+    /// thumbnail beside lyrics or the queue. It moves and resizes between them.
     private func travellingArtwork(
         slots: [ArtworkSlot: Anchor<CGRect>],
         fullSize: CGFloat
     ) -> some View {
         GeometryReader { proxy in
-            let isLarge = activeSurface == .artwork
-            if let track = audioManager.currentTrack,
-               let anchor = slots[isLarge ? .large : .thumbnail] {
+            let thumbnail = activeSurface == .artwork ? nil : slots[.thumbnail]
+            if let anchor = thumbnail ?? slots[.large] {
                 let slot = proxy[anchor]
+                let origin = proxy.frame(in: .global).origin
+                let hasSource = !sourceArtworkFrame.isEmpty
+                let atSource = !expanded && hasSource
+                let target = atSource
+                    ? sourceArtworkFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+                    : slot
                 let size = max(fullSize, 1)
-                let shrink = slot.width / size
-                let paused: CGFloat = isLarge && !audioManager.isPlaying ? 0.70 : 1
+                let shrink = max(target.width / size, 0.01)
+                let paused: CGFloat = !atSource && thumbnail == nil && !audioManager.isPlaying ? 0.70 : 1
+                // Divided by the scale so small covers keep their 8pt corners.
+                let radius = atSource || thumbnail != nil
+                    ? ToyakoDesign.Metrics.artworkSmallRadius / shrink
+                    : 12
 
-                LazyArtwork(
-                    url: track.url,
-                    size: size,
-                    // Scaled with the image, so divide to keep 8pt when small.
-                    cornerRadius: isLarge ? 12 : ToyakoDesign.Metrics.artworkSmallRadius / max(shrink, 0.01),
-                    initialData: nowPlayingArtworkData
-                )
+                Group {
+                    if let track = audioManager.currentTrack {
+                        LazyArtwork(
+                            url: track.url,
+                            size: size,
+                            cornerRadius: radius,
+                            initialData: nowPlayingArtworkData
+                        )
+                    } else {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(.secondary.opacity(0.12))
+                            .frame(width: size, height: size)
+                    }
+                }
                 .scaleEffect(shrink * paused)
-                .position(x: slot.midX, y: slot.midY)
+                .position(x: target.midX, y: target.midY)
+                // With no mini player frame to return to, just fade.
+                .opacity(expanded || hasSource ? 1 : 0)
                 .animation(.spring(response: 0.45, dampingFraction: 0.82), value: audioManager.isPlaying)
             }
         }
@@ -411,13 +485,52 @@ struct NowPlayingView: View {
 
     // MARK: - Presentation
 
+    private func close() {
+        guard !isClosing else { return }
+        isClosing = true
+
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.90)) {
+            expanded = false
+            dragOffset = 0
+        } completion: {
+            isPresented = false
+        }
+    }
+
+    private var dismissGesture: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                guard value.translation.height > 0,
+                      abs(value.translation.height) > abs(value.translation.width)
+                else { return }
+
+                dragOffset = value.translation.height
+            }
+            .onEnded { value in
+                let translation = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+
+                if translation > 110 || predicted > 280 {
+                    close()
+                } else {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+
     // MARK: - Artwork Pane
 
-    private func artworkPane(maxHeight: CGFloat) -> some View {
+    private func artworkPane(side: CGFloat) -> some View {
         VStack(spacing: 16) {
             Spacer(minLength: 4)
 
-            artwork(maxHeight: maxHeight)
+            Color.clear
+                .frame(width: side, height: side)
+                .anchorPreference(key: ArtworkSlotKey.self, value: .bounds) {
+                    [.large: $0]
+                }
             trackInformation(showsArtworkThumbnail: false)
 
             NowPlayingScrubber()
@@ -428,31 +541,6 @@ struct NowPlayingView: View {
                 .padding(.top, 2)
 
             Spacer(minLength: 4)
-        }
-    }
-
-    // MARK: - Artwork
-
-    @ViewBuilder
-    private func artwork(maxHeight: CGFloat) -> some View {
-        Group {
-            if let track = audioManager.currentTrack {
-                LazyArtwork(url: track.url, size: min(maxHeight, 520), cornerRadius: 12)
-                    .frame(maxHeight: maxHeight)
-                    // Preserve the original Now Playing interaction: when
-                    // playback is paused, the artwork visually contracts.
-                    // This is intentionally a visual scale only so the rest
-                    // of the layout does not jump when play/pause changes.
-                    .scaleEffect(audioManager.isPlaying ? 1.0 : 0.70, anchor: .center)
-                    .animation(
-                        .spring(response: 0.45, dampingFraction: 0.82),
-                        value: audioManager.isPlaying
-                    )
-            } else {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.secondary.opacity(0.12))
-                    .frame(maxHeight: maxHeight)
-            }
         }
     }
 

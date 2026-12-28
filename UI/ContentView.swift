@@ -56,8 +56,10 @@ struct ContentView: View {
     @State private var
         showWhatsNew = false
 
-    /// Links the mini player to Now Playing for the zoom transition.
-    @Namespace private var nowPlayingNamespace
+    // Where the mini player's cover sits, and its image, so Now Playing can
+    // start and end its artwork animation exactly there.
+    @State private var miniArtworkFrame: CGRect = .zero
+    @State private var miniArtworkData: Data?
 
     var body: some View {
         commandHandlingContent
@@ -74,13 +76,19 @@ struct ContentView: View {
 
         // MARK: - Now Playing
 
-        .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingView(isPresented: $showNowPlaying)
-                .environmentObject(audioManager)
-                .environmentObject(audioManager.clock)
-                .navigationTransition(
-                    .zoom(sourceID: selectedCategory ?? .home, in: nowPlayingNamespace)
+        .overlay {
+            if showNowPlaying {
+                NowPlayingView(
+                    isPresented: $showNowPlaying,
+                    sourceArtworkFrame: miniArtworkFrame,
+                    initialArtworkData: miniArtworkData
                 )
+                .ignoresSafeArea(.all)
+                // NowPlayingView animates itself in and out. The fade only
+                // applies when a keyboard command closes it.
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                .zIndex(100)
+            }
         }
 
         // MARK: - Import
@@ -217,11 +225,11 @@ struct ContentView: View {
             showNowPlaying = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandImportSongs)) { _ in
-            presentOverPlayer { showFilePicker = true }
+            showFilePicker = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNewPlaylist)) { _ in
             newPlaylistName = ""
-            presentOverPlayer { showNewPlaylistAlert = true }
+            showNewPlaylistAlert = true
         }        .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandToggleNowPlaying)) { _ in
             withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
                 showNowPlaying.toggle()
@@ -246,10 +254,10 @@ struct ContentView: View {
             showNowPlaying = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandShowQueue)) { _ in
-            presentOverPlayer { showQueue = true }
+            showQueue = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandOpenSettings)) { _ in
-            presentOverPlayer { showSettings = true }
+            showSettings = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toyakoCommandNavigate)) { notification in
             guard let destination = notification.object as? String else { return }
@@ -277,40 +285,26 @@ struct ContentView: View {
         }
     }
 
-    /// Nothing below Now Playing can present while it covers the screen,
-    /// so close it first.
-    private func presentOverPlayer(_ present: @escaping @MainActor () -> Void) {
-        guard showNowPlaying else {
-            present()
-            return
-        }
-        showNowPlaying = false
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            present()
-        }
-    }
-
     private var mainTabView: some View {
         TabView(selection: $selectedCategory) {
             Tab("Home", systemImage: "house", value: LibraryCategory.home) {
-                tabDestination(.home) { homeContent }
+                tabDestination { homeContent }
             }
 
             Tab("Tracks", systemImage: "music.note", value: LibraryCategory.tracks) {
-                tabDestination(.tracks) { tabContent(for: .tracks) }
+                tabDestination { tabContent(for: .tracks) }
             }
 
             Tab("Albums", systemImage: "square.stack", value: LibraryCategory.albums) {
-                tabDestination(.albums) { tabContent(for: .albums) }
+                tabDestination { tabContent(for: .albums) }
             }
 
             Tab("Artists", systemImage: "music.mic", value: LibraryCategory.artists) {
-                tabDestination(.artists) { tabContent(for: .artists) }
+                tabDestination { tabContent(for: .artists) }
             }
 
             Tab("Playlists", systemImage: "square.grid.2x2", value: LibraryCategory.allPlaylists) {
-                tabDestination(.allPlaylists) { tabContent(for: .allPlaylists) }
+                tabDestination { tabContent(for: .allPlaylists) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -319,7 +313,6 @@ struct ContentView: View {
 
     @ViewBuilder
     private func tabDestination<Content: View>(
-        _ category: LibraryCategory,
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
@@ -357,17 +350,16 @@ struct ContentView: View {
                     MiniPlayerView(
                         isNowPlayingPresented: showNowPlaying,
                         onOpenNowPlaying: {
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
-                                showNowPlaying = true
-                            }
+                            showNowPlaying = true
+                        },
+                        onArtworkChange: { frame, data in
+                            if let frame { miniArtworkFrame = frame }
+                            if let data { miniArtworkData = data }
                         }
                     )
                     .toyakoAdaptiveGlass(in: Capsule())
                     .overlay { Capsule().stroke(ToyakoDesign.Color.divider, lineWidth: 1) }
                     .frame(width: playerWidth)
-                    .matchedTransitionSource(id: category, in: nowPlayingNamespace) {
-                        $0.clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, bottomInset)
                 }
