@@ -14,20 +14,18 @@ struct ReleaseNotes {
     let sections: [Section]
 
     static let latest = ReleaseNotes(
-        version: "2.2.5",
+        version: "2.2.6",
         sections: [
             Section(title: "New", icon: "sparkles", items: [
-                "iPhone support",
-                "The mini player artwork grows into Now Playing",
-                "The artwork glides into place when you show lyrics or the queue",
-                "Import .lrc and .ttml lyric files from inside the app"
+                "Light Mode in Now Playing, with soft colours from the artwork"
             ]),
             Section(title: "Improved", icon: "arrow.up.circle", items: [
-                "The artwork responds to Play/Pause without the earlier pause",
-                "Now Playing follows Light and Dark Mode, blending into the artwork colours"
+                "The artwork glides into place when you show lyrics or the queue",
+                "A clearer artwork tint behind your library in Light Mode"
             ]),
             Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
-                "The Continue button on this screen is now readable in Dark Mode",
+                "Library screens no longer look grey in Light Mode",
+                "Now Playing is white in Light Mode when the bleeding effect is off",
                 "Changing the theme updates Settings straight away"
             ])
         ]

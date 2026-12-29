@@ -56,11 +56,6 @@ struct ContentView: View {
     @State private var
         showWhatsNew = false
 
-    // Where the mini player's cover sits, and its image, so Now Playing can
-    // start and end its artwork animation exactly there.
-    @State private var miniArtworkFrame: CGRect = .zero
-    @State private var miniArtworkData: Data?
-
     var body: some View {
         commandHandlingContent
             .onAppear {
@@ -79,14 +74,17 @@ struct ContentView: View {
         .overlay {
             if showNowPlaying {
                 NowPlayingView(
-                    isPresented: $showNowPlaying,
-                    sourceArtworkFrame: miniArtworkFrame,
-                    initialArtworkData: miniArtworkData
+                    isPresented:
+                        $showNowPlaying,
                 )
                 .ignoresSafeArea(.all)
-                // NowPlayingView animates itself in and out. The fade only
-                // applies when a keyboard command closes it.
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                // Slide up to open, matching the slide down on close.
+                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .opacity))
+                // NowPlayingView owns its dismissal animation by moving its
+                // own surface off-screen. Do not apply a second parent removal
+                // transition here: on Home, that extra transition forces the
+                // large nested ScrollView/LazyVStack hierarchy to be reconciled
+                // while the full-screen player is already animating away.
                 .zIndex(100)
             }
         }
@@ -350,11 +348,9 @@ struct ContentView: View {
                     MiniPlayerView(
                         isNowPlayingPresented: showNowPlaying,
                         onOpenNowPlaying: {
-                            showNowPlaying = true
-                        },
-                        onArtworkChange: { frame, data in
-                            if let frame { miniArtworkFrame = frame }
-                            if let data { miniArtworkData = data }
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                                showNowPlaying = true
+                            }
                         }
                     )
                     .toyakoAdaptiveGlass(in: Capsule())
