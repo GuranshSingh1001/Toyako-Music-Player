@@ -4,6 +4,22 @@ import AVFoundation
 import MediaPlayer
 import Translation
 
+private enum ArtworkSlot: Hashable {
+    case large
+    case thumbnail
+}
+
+private struct ArtworkSlotKey: PreferenceKey {
+    static var defaultValue: [ArtworkSlot: Anchor<CGRect>] { [:] }
+
+    static func reduce(
+        value: inout [ArtworkSlot: Anchor<CGRect>],
+        nextValue: () -> [ArtworkSlot: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 struct NowPlayingView: View {
     @Binding var isPresented: Bool
     @EnvironmentObject var audioManager: AudioEngineManager
@@ -205,8 +221,11 @@ struct NowPlayingView: View {
                     // moves into the compact track-information row below.
                     lyricsPane(compact: true)
                 } else {
-                    artwork(maxHeight: artworkSize)
+                    Color.clear
                         .frame(width: artworkSize, height: artworkSize)
+                        .anchorPreference(key: ArtworkSlotKey.self, value: .bounds) {
+                            [.large: $0]
+                        }
                 }
             }
             // Let the active surface use the available space above the track
@@ -244,6 +263,44 @@ struct NowPlayingView: View {
         .padding(.top, topInset)
         .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
+            travellingArtwork(slots: slots, fullSize: artworkSize)
+        }
+        .animation(.smooth(duration: 0.42), value: activeSurface)
+    }
+
+    /// One image that glides between the large slot and the thumbnail slot,
+    /// so switching to lyrics or the queue never makes it jump.
+    private func travellingArtwork(
+        slots: [ArtworkSlot: Anchor<CGRect>],
+        fullSize: CGFloat
+    ) -> some View {
+        GeometryReader { proxy in
+            let isLarge = activeSurface == .artwork
+            if let track = audioManager.currentTrack,
+               let anchor = slots[isLarge ? .large : .thumbnail] {
+                let slot = proxy[anchor]
+                let size = max(fullSize, 1)
+                let shrink = max(slot.width / size, 0.01)
+                let paused: CGFloat = isLarge && !audioManager.isPlaying ? 0.70 : 1
+
+                LazyArtwork(
+                    url: track.url,
+                    size: size,
+                    // Scaled with the image, so divide to keep 8pt when small.
+                    cornerRadius: isLarge ? 12 : ToyakoDesign.Metrics.artworkSmallRadius / shrink,
+                    initialData: nowPlayingArtworkData
+                )
+                .scaleEffect(shrink * paused)
+                .position(x: slot.midX, y: slot.midY)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: audioManager.isPlaying)
+            }
+        }
+        // Rises with the panel when Now Playing opens.
+        .offset(y: artworkVisible ? 0 : 60)
+        .opacity(artworkVisible ? 1 : 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var compactBottomActions: some View {
@@ -493,15 +550,12 @@ struct NowPlayingView: View {
 
     private func trackInformation(showsArtworkThumbnail: Bool) -> some View {
         HStack(spacing: 12) {
-            if showsArtworkThumbnail, let track = audioManager.currentTrack {
-                LazyArtwork(
-                    url: track.url,
-                    size: 58,
-                    cornerRadius: ToyakoDesign.Metrics.artworkSmallRadius
-                )
-                .frame(width: 58, height: 58)
-                .accessibilityHidden(true)
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            if showsArtworkThumbnail, audioManager.currentTrack != nil {
+                Color.clear
+                    .frame(width: 58, height: 58)
+                    .anchorPreference(key: ArtworkSlotKey.self, value: .bounds) {
+                        [.thumbnail: $0]
+                    }
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -527,7 +581,7 @@ struct NowPlayingView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.22), value: audioManager.currentTrack?.id)
-        .animation(.easeInOut(duration: 0.18), value: showsArtworkThumbnail)
+        .animation(.smooth(duration: 0.42), value: showsArtworkThumbnail)
     }
 
     // MARK: - Playback Controls
