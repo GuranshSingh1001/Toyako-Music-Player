@@ -13,6 +13,13 @@
       "localizedDescription": "Your music. Your device. No internet required. Toyako is an iOS music player designed for your local music library.",
       "versions": [
         {
+          "version": "2.2.6",
+          "date": "2026-12-29T05:38:47Z",
+          "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.6/Toyako.ipa",
+          "size": 2061347,
+          "localizedDescription": "## What's Changed\r\n* Added Some Animations by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/19\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.5...v2.2.6\r\n\r\n## What's New\r\n- Light Mode in Now Playing, with soft colours from the artwork\r\n\r\n## Improved\r\n- The artwork glides into place when you show lyrics or the queue\r\n- A clearer artwork tint behind your library in Light Mode\r\n\r\n## Fixed\r\n- Library screens no longer look grey in Light Mode\r\n- Now Playing is white in Light Mode when the bleeding effect is off\r\n- Changing the theme updates Settings straight away"
+        },
+        {
           "version": "2.2.5",
           "date": "2026-12-25T11:49:24Z",
           "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.5/Toyako.ipa",
@@ -63,11 +70,11 @@
         }
       ],
       "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-      "version": "2.2.5",
-      "versionDate": "2026-12-25T11:49:24Z",
-      "versionDescription": "**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.4...v2.2.5\r\n\r\n## What's New\r\n\r\n- iPhone support\r\n- Import .lrc and .ttml lyric files from inside the app\r\n\r\n## Improved\r\n\r\n- The artwork responds to Play/Pause without the earlier pause\r\n- Now Playing opens with a soft blue tint that blends into the artwork colours\r\n\r\n## Fixed\r\n\r\n- The Continue button on the What's New screen is now readable in Dark Mode\r\n",
-      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.5/Toyako.ipa",
-      "size": 2055510
+      "version": "2.2.6",
+      "versionDate": "2026-12-29T05:38:47Z",
+      "versionDescription": "## What's Changed\r\n* Added Some Animations by @GuranshSingh1001 in https://github.com/GuranshSingh1001/Toyako-Music-Player/pull/19\r\n\r\n**Full Changelog**: https://github.com/GuranshSingh1001/Toyako-Music-Player/compare/v2.2.5...v2.2.6\r\n\r\n## What's New\r\n- Light Mode in Now Playing, with soft colours from the artwork\r\n\r\n## Improved\r\n- The artwork glides into place when you show lyrics or the queue\r\n- A clearer artwork tint behind your library in Light Mode\r\n\r\n## Fixed\r\n- Library screens no longer look grey in Light Mode\r\n- Now Playing is white in Light Mode when the bleeding effect is off\r\n- Changing the theme updates Settings straight away",
+      "downloadURL": "https://github.com/GuranshSingh1001/Toyako-Music-Player/releases/download/v2.2.6/Toyako.ipa",
+      "size": 2061347
     }
   ],
   "iconURL": "https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
