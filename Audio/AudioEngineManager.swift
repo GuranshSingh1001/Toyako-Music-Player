@@ -162,7 +162,7 @@ class AudioEngineManager: ObservableObject {
 
         let asset =
             AVURLAsset(
-                url: OggOpus.playableURL(for: url),
+                url: url,
                 options: [
                     AVURLAssetPreferPreciseDurationAndTimingKey:
                         false
