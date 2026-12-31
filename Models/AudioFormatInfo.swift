@@ -43,7 +43,7 @@ struct AudioFormatInfo: Equatable {
     static func load(url: URL) async -> AudioFormatInfo? {
         await Task.detached(priority: .utility) {
             do {
-                let file = try AVAudioFile(forReading: url)
+                let file = try AVAudioFile(forReading: OggOpus.playableURL(for: url))
                 let format = file.fileFormat
                 let description = format.streamDescription.pointee
                 let bitDepth = Int(description.mBitsPerChannel)

@@ -23,6 +23,7 @@ https://raw.githubusercontent.com/GuranshSingh1001/Toyako-Music-Player/main/live
 - Import music through the iPad Files app or Though the Toyako App
 - Queue management
 - LRC and TTML lyrics support
+- Opus (`.opus`) playback, mono and stereo
 - Configurable lyric size, animation, and karaoke glow
 - Romanization toggle for Japanese lyrics
 - Recently played history

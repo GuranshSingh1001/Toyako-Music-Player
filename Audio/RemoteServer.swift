@@ -370,7 +370,7 @@ final class RemoteServer: ObservableObject {
     }
 
     private func audioFormatSummary(for track: LocalTrack) -> String? {
-        guard let file = try? AVAudioFile(forReading: track.url) else { return nil }
+        guard let file = try? AVAudioFile(forReading: OggOpus.playableURL(for: track.url)) else { return nil }
         let format = file.fileFormat
         guard format.sampleRate > 0 else { return nil }
         let extensionName = track.url.pathExtension.uppercased()

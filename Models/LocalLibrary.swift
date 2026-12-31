@@ -245,7 +245,7 @@ class LocalLibrary:
 
         let audioExtensions: Set<String> = [
             "mp3", "m4a", "mp4", "wav", "wave", "flac",
-            "aac", "aiff", "aif", "alac", "caf"
+            "aac", "aiff", "aif", "alac", "caf", "opus"
         ]
 
         var files: [(url: URL, fingerprint: FileFingerprint)] = []
@@ -668,6 +668,24 @@ class LocalLibrary:
     private static func parseAsset(
         at url: URL
     ) async -> LocalTrack {
+
+        // AVFoundation cannot read Ogg, so .opus tags are parsed directly.
+        if OggOpus.isOpus(url) {
+            let info = OggOpus.info(for: url)
+            func tag(_ key: String, or fallback: String) -> String {
+                guard let value = info?.tags[key], !value.isEmpty else { return fallback }
+                return value
+            }
+            return LocalTrack(
+                url: url,
+                title: tag("title", or: url.deletingPathExtension().lastPathComponent),
+                artist: tag("artist", or: tag("albumartist", or: "Unknown Artist")),
+                album: tag("album", or: "Unknown Album"),
+                genre: tag("genre", or: "Unknown Genre"),
+                duration: info?.duration ?? 0,
+                artworkData: nil
+            )
+        }
 
         // Indexing deliberately reads only text metadata + duration.
         // Album artwork is hydrated separately after the library is usable;
@@ -1340,7 +1358,7 @@ class LocalLibrary:
         ) {
             while let url = enumerator.nextObject() as? URL {
                 let songName = url.deletingPathExtension().lastPathComponent
-                guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true,
+                guard OggOpus.isOpus(url) || UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true,
                       songName.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
                 else { continue }
 
