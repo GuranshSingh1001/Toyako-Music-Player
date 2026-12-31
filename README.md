@@ -93,3 +93,28 @@ The design system centralizes:
 - Shared card/surface and section-header components
 
 Screens should use these shared values and components instead of introducing new ad-hoc visual constants. This keeps Home, Tracks, Albums, Artists, Playlists, Queue, Settings, and shared playback surfaces visually coherent while still allowing immersive Now Playing-specific presentation where appropriate.
+
+## Project Structure
+
+```text
+App/      App entry point, commands, Info.plist, bridging header, assets
+Audio/
+  Playback/  AVQueuePlayer + Opus coordinator (AudioEngineManager)
+  Opus/      libopusfile + lock-free SPSC ring buffer + AVAudioSourceNode engine
+  Lyrics/    LRC, TTML, and YAML Lyricsfile parsers
+  Remote/    Local network remote control server
+Models/
+  Core/         Track/playlist models, audio format info, release notes
+  Library/      Local library indexing and smart search
+  Lyrics/       Japanese lyric mapping / romanization
+  Persistence/  Preferences and unified cache
+  Appearance/   Theme and artwork palette helpers
+UI/
+  Root/          ContentView, HomeView, SettingsView, WhatsNewView
+  Player/        NowPlayingView, MiniPlayerView, QueueView, lyrics & volume views
+  Library/       Albums, Artists, Songs, Folders, Playlists
+  Artwork/       Artwork loading and optional artist artwork lookup
+  DesignSystem/  Tokens, adaptive glass, ambient bleeding background
+  Shared/        Reusable pickers and helpers
+```
+
