@@ -4,8 +4,9 @@ import Foundation
 /// Incremental Ogg Opus decoder/player.
 ///
 /// libopusfile reads Ogg pages and decodes Opus packets on a background queue.
-/// Only short PCM chunks are queued into AVAudioPlayerNode; the complete track
-/// is never expanded into a temporary PCM/M4A file.
+/// PCM is decoded off the audio thread in 500 ms chunks. Playback primes with
+/// ~1 second, then queues up to ~4 seconds ahead. The complete track is never
+/// expanded into a temporary PCM/M4A file.
 final class OpusStreamPlayer {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
@@ -23,6 +24,8 @@ final class OpusStreamPlayer {
     private var basePosition: TimeInterval = 0
     private var isEOF = false
     private var pendingBuffers = 0
+    // Invalidates completion callbacks from buffers that were queued before a seek.
+    private var playbackGeneration: UInt64 = 0
     private var isStopped = false
     private var progressTimer: Timer?
 
@@ -30,8 +33,10 @@ final class OpusStreamPlayer {
     var onFinish: (() -> Void)?
     var onFailure: ((String) -> Void)?
 
-    private let chunkFrames = 5_760 // 120 ms at 48 kHz
-    private let prebufferCount = 4
+    // 500 ms PCM chunks. Eight queued chunks provide a 4-second target buffer.
+    private let chunkFrames = 24_000
+    private let initialBufferCount = 2 // Start after ~1 second is ready.
+    private let targetBufferCount = 8 // Refill toward 4 seconds ahead.
 
     init() {
         engine.attach(node)
@@ -44,6 +49,7 @@ final class OpusStreamPlayer {
         stop()
         stateLock.lock()
         isStopped = false
+        playbackGeneration &+= 1
         stateLock.unlock()
 
         decodeQueue.async { [weak self] in
@@ -77,8 +83,11 @@ final class OpusStreamPlayer {
                 try AVAudioSession.sharedInstance().setActive(true)
                 try self.engine.start()
                 self.node.volume = volume
+                // Prime one second first so startup is responsive, then fill the
+                // remaining queue toward four seconds while playback proceeds.
+                self.scheduleNext(count: self.initialBufferCount)
                 if autoplay { self.node.play() }
-                self.scheduleNext(count: self.prebufferCount)
+                self.scheduleNext(count: self.targetBufferCount - self.initialBufferCount)
                 DispatchQueue.main.async {
                     self.progressTimer?.invalidate()
                     self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -127,6 +136,7 @@ final class OpusStreamPlayer {
             }
             self.isEOF = false
             self.pendingBuffers = 0
+            self.playbackGeneration &+= 1
             self.basePosition = target
             self.stateLock.unlock()
 
@@ -136,8 +146,11 @@ final class OpusStreamPlayer {
                 return
             }
             self.node.reset()
-            self.scheduleNext(count: self.prebufferCount)
+            // A seek primes only ~1 second before resuming; the remaining
+            // chunks are queued immediately afterward to restore the 4s target.
+            self.scheduleNext(count: self.initialBufferCount)
             if shouldResume { self.node.play() }
+            self.scheduleNext(count: self.targetBufferCount - self.initialBufferCount)
         }
     }
 
@@ -159,6 +172,7 @@ final class OpusStreamPlayer {
         decodeQueue.sync {
             stateLock.lock()
             isStopped = true
+            playbackGeneration &+= 1
             if let decoder { toyako_opus_close(decoder) }
             decoder = nil
             pendingBuffers = 0
@@ -175,6 +189,7 @@ final class OpusStreamPlayer {
                 stateLock.unlock()
                 return
             }
+            let bufferGeneration = playbackGeneration
             stateLock.unlock()
 
             let interleaved = UnsafeMutablePointer<Float>.allocate(capacity: chunkFrames * 2)
@@ -210,6 +225,13 @@ final class OpusStreamPlayer {
                 guard let self else { return }
                 self.decodeQueue.async {
                     self.stateLock.lock()
+                    // A seek/stop may have invalidated this buffer while its
+                    // completion callback was in flight. Never let an old
+                    // callback alter the new queue's accounting or refill it.
+                    guard self.playbackGeneration == bufferGeneration else {
+                        self.stateLock.unlock()
+                        return
+                    }
                     self.pendingBuffers -= 1
                     let finished = self.isEOF && self.pendingBuffers == 0
                     self.stateLock.unlock()
