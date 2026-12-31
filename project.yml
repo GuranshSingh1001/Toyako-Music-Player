@@ -49,7 +49,7 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: com.local.Toyako
       EXECUTABLE_NAME: "$(PRODUCT_NAME)"
 
-      MARKETING_VERSION: "2.2.6"
+      MARKETING_VERSION: "2.2.7"
       CURRENT_PROJECT_VERSION: "1"
 
       INFOPLIST_KEY_CFBundleDisplayName: "Toyako"

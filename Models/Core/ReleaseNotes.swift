@@ -14,19 +14,16 @@ struct ReleaseNotes {
     let sections: [Section]
 
     static let latest = ReleaseNotes(
-        version: "2.2.6",
+        version: "2.2.7",
         sections: [
             Section(title: "New", icon: "sparkles", items: [
-                "Light Mode in Now Playing, with soft colours from the artwork"
+                "Ogg Opus (.opus) playback with tags, cover art, exact duration and seeking",
+                "Enhanced LRC word-by-word timing support",
+                "Lyricsfile (YAML) support for plain, line-synced and word-synced lyrics"
             ]),
             Section(title: "Improved", icon: "arrow.up.circle", items: [
-                "The artwork glides into place when you show lyrics or the queue",
-                "A clearer artwork tint behind your library in Light Mode"
-            ]),
-            Section(title: "Fixed", icon: "wrench.and.screwdriver", items: [
-                "Library screens no longer look grey in Light Mode",
-                "Now Playing is white in Light Mode when the bleeding effect is off",
-                "Changing the theme updates Settings straight away"
+                "Opus files stream directly in real time with no temporary file conversion",
+                "Cleaner project structure under the hood"
             ])
         ]
     )
