@@ -23,7 +23,13 @@ enum OggOpus {
     /// `readHead`, because detection should still recognize Opus streams whose
     /// channel mapping is not supported by the metadata parser or player.
     static func isOpus(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        // An Ogg page is at most 65,307 bytes, and the OpusHead identification
+        // packet is always the very first packet.
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 65_536), !data.isEmpty else {
             return false
         }
 
