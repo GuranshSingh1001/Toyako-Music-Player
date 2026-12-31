@@ -160,12 +160,17 @@ class AudioEngineManager: ObservableObject {
         url: URL
     ) -> AVPlayerItem {
 
+        // MP3 only estimates where a time is unless AVFoundation is asked
+        // for precise timing, which puts lyrics out of sync.
+        let needsPreciseTiming =
+            url.pathExtension.lowercased() == "mp3"
+
         let asset =
             AVURLAsset(
-                url: url,
+                url: OggOpus.playableURL(for: url),
                 options: [
                     AVURLAssetPreferPreciseDurationAndTimingKey:
-                        false
+                        needsPreciseTiming
                 ]
             )
 
@@ -1524,13 +1529,15 @@ class AudioEngineManager: ObservableObject {
             )
 
 
+        // 48 000 ticks a second keeps millisecond lyric times exact, so a
+        // tapped line does not land just before its own start.
         let cmTime =
             CMTime(
                 seconds:
                     clampedTime,
 
                 preferredTimescale:
-                    600
+                    48_000
             )
 
 
@@ -1546,7 +1553,17 @@ class AudioEngineManager: ObservableObject {
 
             toleranceAfter:
                 .zero
-        )
+        ) { [weak self] finished in
+            // A newer seek reports the older one as unfinished.
+            guard finished else { return }
+            DispatchQueue.main.async {
+                // Without this the clock stays frozen whenever the player
+                // lands more than 0.75 s away from the requested time.
+                guard self?.pendingSeekTarget == clampedTime else { return }
+                self?.pendingSeekTarget = nil
+                self?.pendingSeekTrackID = nil
+            }
+        }
 
 
         currentTime =

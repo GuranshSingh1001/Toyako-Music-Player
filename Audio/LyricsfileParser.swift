@@ -78,11 +78,15 @@ struct LyricsfileParser {
                 if end == nil, position + 1 < line.words.count {
                     end = line.words[position + 1].start
                 }
-                if end == nil { end = line.end }
                 let limit = word.start + maxOpenWordDuration
                 var fallback = limit
                 if let nextStart, nextStart > word.start {
                     fallback = min(nextStart, limit)
+                }
+                // The last word must not stretch across an instrumental just
+                // because its line stays on screen until the next one.
+                if end == nil, let lineEnd = line.end {
+                    fallback = min(lineEnd, limit)
                 }
                 return (text: word.text, start: word.start, end: max(word.start, end ?? fallback))
             }
