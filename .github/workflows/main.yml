@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: blacksmith-6vcpu-macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
