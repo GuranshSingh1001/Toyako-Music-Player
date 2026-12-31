@@ -37,6 +37,7 @@ struct LyricsSource: Identifiable, Equatable {
 class AudioEngineManager: ObservableObject {
 
     private var player: AVQueuePlayer = AVQueuePlayer()
+    private var opusPlayer: OpusStreamPlayer?
 
     private var timeObserverToken:
         Any?
@@ -84,6 +85,7 @@ class AudioEngineManager: ObservableObject {
         let clamped = min(1.0, max(0.0, value))
         volume = clamped
         player.volume = clamped
+        opusPlayer?.setVolume(clamped)
     }
 
     /// Fast-ticking playback position, kept off this object on purpose.
@@ -160,12 +162,17 @@ class AudioEngineManager: ObservableObject {
         url: URL
     ) -> AVPlayerItem {
 
+        // MP3 only estimates where a time is unless AVFoundation is asked
+        // for precise timing, which puts lyrics out of sync.
+        let needsPreciseTiming =
+            url.pathExtension.lowercased() == "mp3"
+
         let asset =
             AVURLAsset(
-                url: url,
+                url: OggOpus.playableURL(for: url),
                 options: [
                     AVURLAssetPreferPreciseDurationAndTimingKey:
-                        false
+                        needsPreciseTiming
                 ]
             )
 
@@ -176,6 +183,53 @@ class AudioEngineManager: ObservableObject {
 
 
         return item
+    }
+
+    // MARK: - Opus Helpers
+
+    private var isCurrentTrackOpus: Bool {
+        opusPlayer != nil
+    }
+
+    private func startOpusStream(
+        for track: LocalTrack,
+        at position: TimeInterval,
+        autoplay: Bool,
+        errorContext: String
+    ) {
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        opusPlayer?.stop()
+
+        let stream = OpusStreamPlayer()
+        opusPlayer = stream
+        let trackID = track.id
+        let duration = track.duration
+
+        stream.onProgress = { [weak self] seconds in
+            guard let self, self.currentTrack?.id == trackID else { return }
+            self.currentTime = seconds
+            self.playbackProgress = duration > 0 ? min(1, seconds / duration) : 0
+            self.updatePlaybackState()
+            self.savePlaybackState()
+        }
+        stream.onFinish = { [weak self] in
+            guard let self, self.currentTrack?.id == trackID else { return }
+            self.handleTrackEnded()
+        }
+        stream.onFailure = { [weak self] message in
+            guard let self, self.currentTrack?.id == trackID else { return }
+            if autoplay {
+                self.isPlaying = false
+            }
+            NSLog("Toyako Opus %@ error: %@", errorContext, message)
+        }
+        stream.start(url: track.url, at: position, volume: volume, autoplay: autoplay)
+    }
+
+    private func stopOpusStream() {
+        opusPlayer?.stop()
+        opusPlayer = nil
     }
 
 
@@ -346,11 +400,24 @@ class AudioEngineManager: ObservableObject {
                     detachTimeObserver()
                     detachEndObserver()
 
+                    let safePosition = max(0, min(resumePosition, refreshed.duration))
+                    if OggOpus.isOpus(refreshed.url) {
+                        startOpusStream(
+                            for: refreshed,
+                            at: safePosition,
+                            autoplay: shouldResumePlayback,
+                            errorContext: "recovery"
+                        )
+                        currentTime = safePosition
+                        playbackProgress = refreshed.duration > 0 ? safePosition / refreshed.duration : 0
+                        isPlaying = shouldResumePlayback
+                        updateNowPlaying(track: refreshed)
+                    } else {
+                    stopOpusStream()
                     let item = makePlayerItem(url: refreshed.url)
                     player.replaceCurrentItem(with: item)
                     player.volume = volume
 
-                    let safePosition = max(0, min(resumePosition, refreshed.duration))
                     currentTime = safePosition
                     playbackProgress = refreshed.duration > 0
                         ? safePosition / refreshed.duration
@@ -375,6 +442,7 @@ class AudioEngineManager: ObservableObject {
                         queue: .main
                     ) { [weak self] _ in
                         self?.handleTrackEnded()
+                    }
                     }
                 }
             }
@@ -624,19 +692,21 @@ class AudioEngineManager: ObservableObject {
 
 
 
-        let item =
-            makePlayerItem(
-                url:
-                    current.url
-            )
+        if OggOpus.isOpus(current.url) {
+            let restored = max(0, min(state.position, current.duration))
+            startOpusStream(for: current, at: restored, autoplay: false, errorContext: "restore")
+            currentTime = restored
+            playbackProgress = current.duration > 0 ? restored / current.duration : 0
+            isPlaying = false
+            updateNowPlaying(track: current)
+            savePlaybackState(force: true)
+            return
+        }
 
-        player.replaceCurrentItem(
-            with:
-                item
-        )
-
-        player.volume =
-            volume
+        stopOpusStream()
+        let item = makePlayerItem(url: current.url)
+        player.replaceCurrentItem(with: item)
+        player.volume = volume
 
 
         let restoredPosition =
@@ -1163,13 +1233,14 @@ class AudioEngineManager: ObservableObject {
 
 
 
-        let playerItem =
-            makePlayerItem(
-                url:
-                    track.url
-            )
+        if OggOpus.isOpus(track.url) {
+            startOpusStream(for: track, at: 0, autoplay: true, errorContext: "playback")
+            finalizeOpusPlay(track: track)
+            return
+        }
 
-
+        stopOpusStream()
+        let playerItem = makePlayerItem(url: track.url)
         player.volume = volume
         player.removeAllItems()
         player.replaceCurrentItem(with: playerItem)
@@ -1234,6 +1305,14 @@ class AudioEngineManager: ObservableObject {
     }
 
 
+    private func finalizeOpusPlay(track: LocalTrack) {
+        isPlaying = true
+        currentTime = 0
+        playbackProgress = 0
+        updateNowPlaying(track: track)
+        savePlaybackState(force: true)
+    }
+
     // MARK: - Track Ended
 
     private func handleTrackEnded() {
@@ -1248,7 +1327,7 @@ class AudioEngineManager: ObservableObject {
             if queueIndex + 1 < queue.count {
                 forward()
             } else {
-                player.pause()
+                if isCurrentTrackOpus { opusPlayer?.pause() } else { player.pause() }
                 isPlaying = false
                 didFinishCurrentTrack = true
                 currentTime = 0
@@ -1369,7 +1448,7 @@ class AudioEngineManager: ObservableObject {
             return
         }
 
-        player.pause()
+        if isCurrentTrackOpus { opusPlayer?.pause() } else { player.pause() }
         isPlaying = false
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -1391,6 +1470,8 @@ class AudioEngineManager: ObservableObject {
         isPlaying = shouldPlay
 
         let player = self.player
+        let opus = self.opusPlayer
+        let isOpus = opus != nil
         audioControlQueue.async { [weak self] in
             if shouldPlay {
                 let session = AVAudioSession.sharedInstance()
@@ -1404,9 +1485,9 @@ class AudioEngineManager: ObservableObject {
                     DispatchQueue.main.async { self?.isPlaying = false }
                     return
                 }
-                player.playImmediately(atRate: 1.0)
+                if isOpus { opus?.resume() } else { player.playImmediately(atRate: 1.0) }
             } else {
-                player.pause()
+                if isOpus { opus?.pause() } else { player.pause() }
             }
 
             DispatchQueue.main.async {
@@ -1524,18 +1605,29 @@ class AudioEngineManager: ObservableObject {
             )
 
 
+        // 48 000 ticks a second keeps millisecond lyric times exact, so a
+        // tapped line does not land just before its own start.
         let cmTime =
             CMTime(
                 seconds:
                     clampedTime,
 
                 preferredTimescale:
-                    600
+                    48_000
             )
 
 
         pendingSeekTarget = clampedTime
         pendingSeekTrackID = currentTrack?.id
+
+        if isCurrentTrackOpus {
+            opusPlayer?.seek(to: clampedTime)
+            currentTime = clampedTime
+            playbackProgress = clampedTime / duration
+            updatePlaybackState()
+            savePlaybackState(force: true)
+            return
+        }
 
         player.seek(
             to:
@@ -1546,7 +1638,17 @@ class AudioEngineManager: ObservableObject {
 
             toleranceAfter:
                 .zero
-        )
+        ) { [weak self] finished in
+            // A newer seek reports the older one as unfinished.
+            guard finished else { return }
+            DispatchQueue.main.async {
+                // Without this the clock stays frozen whenever the player
+                // lands more than 0.75 s away from the requested time.
+                guard self?.pendingSeekTarget == clampedTime else { return }
+                self?.pendingSeekTarget = nil
+                self?.pendingSeekTrackID = nil
+            }
+        }
 
 
         currentTime =
@@ -1622,6 +1724,40 @@ class AudioEngineManager: ObservableObject {
         }
 
         // ---------------------------------------------------------
+        // Lyricsfile (YAML): Song.lyricsfile.yml, Song.yml or .yaml
+        // ---------------------------------------------------------
+        let yamlNames = [".lyricsfile.yml", ".yml", ".lyricsfile.yaml", ".yaml"]
+            .map { audioName + $0 }
+        let siblings = (try? fileManager.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        for yamlName in yamlNames {
+            guard let url = siblings.first(where: {
+                $0.lastPathComponent.compare(
+                    yamlName,
+                    options: [.caseInsensitive, .diacriticInsensitive]
+                ) == .orderedSame
+            }),
+                  let content = readLyricsFile(url) else { continue }
+
+            let parsed = LyricsfileParser.parse(content: content)
+            if !parsed.isEmpty {
+                sources.append(
+                    LyricsSource(
+                        id: "lyricsfile",
+                        displayName: "Lyricsfile",
+                        format: "YAML",
+                        lyrics: parsed
+                    )
+                )
+                break
+            }
+        }
+
+        // ---------------------------------------------------------
         // LRC fallback/source.
         //
         // It is now retained even when valid TTML exists, so users can
@@ -1647,12 +1783,13 @@ class AudioEngineManager: ObservableObject {
 
         lyricsSources = sources
 
-        // TTML is the default lyric format whenever a valid matching
-        // TTML sidecar is available. LRC remains available as a manual
-        // fallback/source choice through the lyric source selector.
-        if let ttml = sources.first(where: { $0.id == "ttml" }) {
-            selectedLyricsSourceID = ttml.id
-            currentLyrics = ttml.lyrics
+        // Lyricsfile (.yml/.yaml) is the default whenever a matching one
+        // is available, then TTML. The others remain available through
+        // the lyric source selector.
+        if let preferredFormat = sources.first(where: { $0.id == "lyricsfile" })
+            ?? sources.first(where: { $0.id == "ttml" }) {
+            selectedLyricsSourceID = preferredFormat.id
+            currentLyrics = preferredFormat.lyrics
         } else if let preferred = sources.first(where: { $0.id == selectedLyricsSourceID }) {
             currentLyrics = preferred.lyrics
         } else if let first = sources.first {
@@ -1981,7 +2118,7 @@ class AudioEngineManager: ObservableObject {
                 }
 
                 self.wasPlayingBeforeInterruption = self.isPlaying
-                self.player.pause()
+                if self.isCurrentTrackOpus { self.opusPlayer?.pause() } else { self.player.pause() }
                 self.isPlaying = false
                 self.updatePlaybackState()
                 self.savePlaybackState(force: true)
@@ -1991,7 +2128,7 @@ class AudioEngineManager: ObservableObject {
                 guard self.activateAudioSessionForPlayback() else { return }
 
                 if self.wasPlayingBeforeInterruption {
-                    self.player.play()
+                    if self.isCurrentTrackOpus { self.opusPlayer?.resume() } else { self.player.play() }
                     self.isPlaying = true
                 }
 
@@ -2093,7 +2230,7 @@ class AudioEngineManager: ObservableObject {
 
         guard activateAudioSessionForPlayback() else { return false }
 
-        player.playImmediately(atRate: 1.0)
+        if isCurrentTrackOpus { opusPlayer?.resume() } else { player.playImmediately(atRate: 1.0) }
         isPlaying = true
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -2285,7 +2422,7 @@ class AudioEngineManager: ObservableObject {
 
     func pauseFromRemote() {
         guard isPlaying else { return }
-        player.pause()
+        if isCurrentTrackOpus { opusPlayer?.pause() } else { player.pause() }
         isPlaying = false
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -2304,6 +2441,7 @@ class AudioEngineManager: ObservableObject {
             force:
                 true
         )
+        opusPlayer?.stop()
 
         detachTimeObserver()
         detachEndObserver()

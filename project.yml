@@ -8,6 +8,17 @@ options:
 settings:
   TARGETED_DEVICE_FAMILY: "1,2"
 
+packages:
+  Yams:
+    url: https://github.com/jpsim/Yams.git
+    exactVersion: 5.4.0
+  Ogg:
+    url: https://github.com/sbooth/ogg-binary-xcframework.git
+    exactVersion: 0.1.3
+  Opus:
+    url: https://github.com/sbooth/opus-binary-xcframework.git
+    exactVersion: 0.3.0
+
 targets:
   Toyako:
     type: application
@@ -22,15 +33,23 @@ targets:
     resources:
       - path: App/Assets.xcassets
 
+    dependencies:
+      - package: Yams
+      - package: Ogg
+        product: ogg
+      - package: Opus
+        product: opus
+
     settings:
       GENERATE_INFOPLIST_FILE: "NO"
+      SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/Toyako-Bridging-Header.h"
 
       INFOPLIST_FILE: App/Info.plist
 
       PRODUCT_BUNDLE_IDENTIFIER: com.local.Toyako
       EXECUTABLE_NAME: "$(PRODUCT_NAME)"
 
-      MARKETING_VERSION: "2.2.6"
+      MARKETING_VERSION: "2.2.7"
       CURRENT_PROJECT_VERSION: "1"
 
       INFOPLIST_KEY_CFBundleDisplayName: "Toyako"

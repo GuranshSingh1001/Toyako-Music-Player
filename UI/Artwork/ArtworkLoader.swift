@@ -74,6 +74,16 @@ actor ArtworkStore {
             return data
         }
 
+        if OggOpus.isOpus(url) {
+            guard let artwork = OggOpus.artwork(for: url),
+                  let downsampled = downsample(artwork) else { return nil }
+            try? downsampled.write(to: cacheFile, options: .atomic)
+            if let sourceFingerprint {
+                try? sourceFingerprint.write(to: metadataFile, atomically: true, encoding: .utf8)
+            }
+            return downsampled
+        }
+
         let asset = AVURLAsset(url: url)
         let metadata = (try? await asset.load(.metadata)) ?? []
         for item in metadata {
