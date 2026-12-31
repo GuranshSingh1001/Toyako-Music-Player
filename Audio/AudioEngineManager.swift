@@ -1622,6 +1622,40 @@ class AudioEngineManager: ObservableObject {
         }
 
         // ---------------------------------------------------------
+        // Lyricsfile (YAML): Song.lyricsfile.yml, Song.yml or .yaml
+        // ---------------------------------------------------------
+        let yamlNames = [".lyricsfile.yml", ".yml", ".lyricsfile.yaml", ".yaml"]
+            .map { audioName + $0 }
+        let siblings = (try? fileManager.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        for yamlName in yamlNames {
+            guard let url = siblings.first(where: {
+                $0.lastPathComponent.compare(
+                    yamlName,
+                    options: [.caseInsensitive, .diacriticInsensitive]
+                ) == .orderedSame
+            }),
+                  let content = readLyricsFile(url) else { continue }
+
+            let parsed = LyricsfileParser.parse(content: content)
+            if !parsed.isEmpty {
+                sources.append(
+                    LyricsSource(
+                        id: "lyricsfile",
+                        displayName: "Lyricsfile",
+                        format: "YAML",
+                        lyrics: parsed
+                    )
+                )
+                break
+            }
+        }
+
+        // ---------------------------------------------------------
         // LRC fallback/source.
         //
         // It is now retained even when valid TTML exists, so users can
@@ -1647,12 +1681,13 @@ class AudioEngineManager: ObservableObject {
 
         lyricsSources = sources
 
-        // TTML is the default lyric format whenever a valid matching
-        // TTML sidecar is available. LRC remains available as a manual
-        // fallback/source choice through the lyric source selector.
-        if let ttml = sources.first(where: { $0.id == "ttml" }) {
-            selectedLyricsSourceID = ttml.id
-            currentLyrics = ttml.lyrics
+        // Lyricsfile (.yml/.yaml) is the default whenever a matching one
+        // is available, then TTML. The others remain available through
+        // the lyric source selector.
+        if let preferredFormat = sources.first(where: { $0.id == "lyricsfile" })
+            ?? sources.first(where: { $0.id == "ttml" }) {
+            selectedLyricsSourceID = preferredFormat.id
+            currentLyrics = preferredFormat.lyrics
         } else if let preferred = sources.first(where: { $0.id == selectedLyricsSourceID }) {
             currentLyrics = preferred.lyrics
         } else if let first = sources.first {

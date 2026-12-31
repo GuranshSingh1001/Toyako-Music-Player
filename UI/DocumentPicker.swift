@@ -14,7 +14,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
         // supported by the system without causing the
         // UTType.flac compiler error.
         // Lyric and Opus files may not count as system audio, so list them by extension.
-        let lyricTypes = ["lrc", "ttml", "opus"].compactMap {
+        let lyricTypes = ["lrc", "ttml", "yaml", "yml", "opus"].compactMap {
             UTType(filenameExtension: $0)
         }
 

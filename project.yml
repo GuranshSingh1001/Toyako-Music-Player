@@ -8,6 +8,11 @@ options:
 settings:
   TARGETED_DEVICE_FAMILY: "1,2"
 
+packages:
+  Yams:
+    url: https://github.com/jpsim/Yams.git
+    exactVersion: 5.4.0
+
 targets:
   Toyako:
     type: application
@@ -21,6 +26,9 @@ targets:
 
     resources:
       - path: App/Assets.xcassets
+
+    dependencies:
+      - package: Yams
 
     settings:
       GENERATE_INFOPLIST_FILE: "NO"

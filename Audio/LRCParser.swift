@@ -7,9 +7,6 @@ struct LRCParser {
         let text: String
     }
 
-    /// Longest a word can last when the file gives it no end tag.
-    private static let maxOpenWordDuration: TimeInterval = 4
-
     static func parse(content: String) -> [LyricLine] {
         var lines: [LyricLine] = []
         var entries: [(time: TimeInterval, segments: [Segment])] = []
@@ -115,24 +112,7 @@ struct LRCParser {
             return LyricLine(time: time, text: text)
         }
 
-        var words: [LyricWord] = []
-        var pendingText = ""
-        var pendingStart = time
-        var pendingEnd = time
-
-        func flush() {
-            guard !pendingText.isEmpty else { return }
-            words.append(
-                LyricWord(
-                    text: pendingText,
-                    startTime: pendingStart,
-                    endTime: pendingEnd,
-                    generateRomanization: false
-                )
-            )
-            pendingText = ""
-        }
-
+        var fragments: [(text: String, start: TimeInterval, end: TimeInterval)] = []
         for (index, segment) in segments.enumerated() {
             let start = segment.start ?? time
 
@@ -142,50 +122,23 @@ struct LRCParser {
             if index + 1 < segments.count, let tagged = segments[index + 1].start {
                 end = max(start, tagged)
             } else {
-                let limit = start + maxOpenWordDuration
+                let limit = start + LyricsfileParser.maxOpenWordDuration
                 if let nextStart, nextStart > start {
                     end = min(nextStart, limit)
                 } else {
                     end = limit
                 }
             }
-
-            // Japanese units keep their own timing. Latin syllables with no
-            // space between them merge into one word, as in TTMLParser.
-            let japanese = containsJapaneseCharacters(segment.text)
-            if japanese || segment.text.first?.isWhitespace == true {
-                flush()
-            }
-
-            let pieces = segment.text.split(whereSeparator: { $0.isWhitespace })
-            for (pieceIndex, piece) in pieces.enumerated() {
-                if pieceIndex > 0 { flush() }
-                if pendingText.isEmpty { pendingStart = start }
-                pendingText += piece
-                pendingEnd = end
-            }
-
-            if japanese || segment.text.last?.isWhitespace == true {
-                flush()
-            }
+            fragments.append((segment.text, start, end))
         }
-        flush()
-
-        let romanized = containsJapaneseCharacters(text) ? text.toJapaneseRomaji() : nil
 
         // A closing tag sets the line's end, which also allows two
         // overlapping lines to stay active together.
-        return LyricLine(
+        return LyricsfileParser.wordSyncedLine(
             time: time,
             text: text,
-            endTime: words.last?.endTime,
-            words: JapaneseLyricMapper.timedWordsWithRomanization(
-                words,
-                lineText: text,
-                romanized: romanized
-            ),
-            generateRomanization: false,
-            romanizedOverride: romanized
+            fragments: fragments,
+            endTime: nil
         )
     }
 }

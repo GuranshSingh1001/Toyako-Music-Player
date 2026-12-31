@@ -1336,7 +1336,7 @@ class LocalLibrary:
 
     nonisolated
     private func isLyricsFile(_ url: URL) -> Bool {
-        ["lrc", "ttml"].contains(url.pathExtension.lowercased())
+        ["lrc", "ttml", "yaml", "yml"].contains(url.pathExtension.lowercased())
     }
 
     /// Lyrics are matched to a song by file name, so they go next to the
@@ -1348,7 +1348,13 @@ class LocalLibrary:
         into musicDirectory: URL,
         fileManager: FileManager
     ) -> Bool {
-        let name = source.deletingPathExtension().lastPathComponent
+        var name = source.deletingPathExtension().lastPathComponent
+        // "Song.lyricsfile.yaml" belongs to "Song".
+        var suffix = source.pathExtension.lowercased()
+        if ["yaml", "yml"].contains(suffix), name.lowercased().hasSuffix(".lyricsfile") {
+            name = String(name.dropLast(".lyricsfile".count))
+            suffix = "lyricsfile." + suffix
+        }
         var destination = musicDirectory.appendingPathComponent(name)
 
         if let enumerator = fileManager.enumerator(
@@ -1367,7 +1373,7 @@ class LocalLibrary:
             }
         }
 
-        destination.appendPathExtension(source.pathExtension.lowercased())
+        destination.appendPathExtension(suffix)
 
         do {
             let data = try Data(contentsOf: source)
