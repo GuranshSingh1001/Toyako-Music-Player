@@ -35,7 +35,7 @@ enum OggOpus {
         let attributes = try? manager.attributesOfItem(atPath: url.path)
         let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
         let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let key = SHA256.hash(data: Data("\(url.path)|\(size)|\(modified)".utf8))
+        let key = SHA256.hash(data: Data("v2|\(url.path)|\(size)|\(modified)".utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         let output = directory.appendingPathComponent(key).appendingPathExtension("caf")
@@ -262,6 +262,13 @@ enum OggOpus {
         append(&description, UInt32(info.channels))
         append(&description, UInt32(0))                                   // bits per channel
 
+        // Opus magic cookie, in the layout Apple's afconvert writes.
+        var cookie = Data()
+        for value: Int32 in [2048, 48_000, Int32(constant ? packets[0].frames : 0),
+                             -1000, Int32(info.channels), 0, 0] {
+            append(&cookie, value)
+        }
+
         var table = Data()
         append(&table, UInt64(packets.count))
         append(&table, UInt64(valid))
@@ -279,7 +286,7 @@ enum OggOpus {
         var caf = Data("caff".utf8)
         append(&caf, UInt16(1))
         append(&caf, UInt16(0))
-        for (name, chunk) in [("desc", description), ("pakt", table), ("data", body)] {
+        for (name, chunk) in [("desc", description), ("kuki", cookie), ("pakt", table), ("data", body)] {
             caf.append(contentsOf: name.utf8)
             append(&caf, UInt64(chunk.count))
             caf.append(chunk)
