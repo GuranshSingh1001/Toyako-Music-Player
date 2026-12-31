@@ -13,6 +13,31 @@ enum OggOpus {
         var tags: [String: String] = [:]
     }
 
+    /// Identifies an Ogg Opus file by its first logical-stream packet.
+    ///
+    /// The `.opus` extension alone is not sufficient: files can be renamed,
+    /// and an Ogg container can hold codecs other than Opus. An Ogg Opus
+    /// logical stream begins with an `OpusHead` identification packet.
+    ///
+    /// This intentionally checks the container/header rather than calling
+    /// `readHead`, because detection should still recognize Opus streams whose
+    /// channel mapping is not supported by the metadata parser or player.
+    static func isOpus(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            return false
+        }
+
+        var foundOpusHead = false
+        forEachPacket(in: data) { packet, _ in
+            foundOpusHead = packet.count >= 19
+                && packet.prefix(8).elementsEqual("OpusHead".utf8)
+            // The identification packet is always the first packet. Stop
+            // after inspecting it, whether it matches or not.
+            return false
+        }
+        return foundOpusHead
+    }
+
     /// Audio is decoded incrementally by OpusStreamPlayer. This method remains
     /// for call-site compatibility and deliberately returns the source file.
     static func playableURL(for url: URL) -> URL { url }
