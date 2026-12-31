@@ -37,6 +37,7 @@ struct LyricsSource: Identifiable, Equatable {
 class AudioEngineManager: ObservableObject {
 
     private var player: AVQueuePlayer = AVQueuePlayer()
+    private var opusPlayer: OpusStreamPlayer?
 
     private var timeObserverToken:
         Any?
@@ -84,6 +85,7 @@ class AudioEngineManager: ObservableObject {
         let clamped = min(1.0, max(0.0, value))
         volume = clamped
         player.volume = clamped
+        opusPlayer?.setVolume(clamped)
     }
 
     /// Fast-ticking playback position, kept off this object on purpose.
@@ -351,11 +353,31 @@ class AudioEngineManager: ObservableObject {
                     detachTimeObserver()
                     detachEndObserver()
 
+                    let safePosition = max(0, min(resumePosition, refreshed.duration))
+                    if OggOpus.isOpus(refreshed.url) {
+                        player.replaceCurrentItem(with: nil)
+                        opusPlayer?.stop()
+                        let stream = OpusStreamPlayer()
+                        opusPlayer = stream
+                        stream.onProgress = { [weak self] seconds in
+                            guard let self, self.currentTrack?.id == refreshed.id else { return }
+                            self.currentTime = seconds
+                            self.playbackProgress = refreshed.duration > 0 ? seconds / refreshed.duration : 0
+                            self.savePlaybackState()
+                        }
+                        stream.onFinish = { [weak self] in self?.handleTrackEnded() }
+                        stream.start(url: refreshed.url, at: safePosition, volume: volume, autoplay: shouldResumePlayback)
+                        currentTime = safePosition
+                        playbackProgress = refreshed.duration > 0 ? safePosition / refreshed.duration : 0
+                        isPlaying = shouldResumePlayback
+                        updateNowPlaying(track: refreshed)
+                    } else {
+                    opusPlayer?.stop()
+                    opusPlayer = nil
                     let item = makePlayerItem(url: refreshed.url)
                     player.replaceCurrentItem(with: item)
                     player.volume = volume
 
-                    let safePosition = max(0, min(resumePosition, refreshed.duration))
                     currentTime = safePosition
                     playbackProgress = refreshed.duration > 0
                         ? safePosition / refreshed.duration
@@ -380,6 +402,7 @@ class AudioEngineManager: ObservableObject {
                         queue: .main
                     ) { [weak self] _ in
                         self?.handleTrackEnded()
+                    }
                     }
                 }
             }
@@ -629,19 +652,35 @@ class AudioEngineManager: ObservableObject {
 
 
 
-        let item =
-            makePlayerItem(
-                url:
-                    current.url
-            )
+        if OggOpus.isOpus(current.url) {
+            player.replaceCurrentItem(with: nil)
+            opusPlayer?.stop()
+            let stream = OpusStreamPlayer()
+            opusPlayer = stream
+            stream.onProgress = { [weak self] seconds in
+                guard let self, self.currentTrack?.id == current.id else { return }
+                self.currentTime = seconds
+                self.playbackProgress = current.duration > 0 ? min(1, seconds / current.duration) : 0
+                self.updatePlaybackState()
+                self.savePlaybackState()
+            }
+            stream.onFinish = { [weak self] in self?.handleTrackEnded() }
+            stream.onFailure = { message in NSLog("Toyako Opus restore error: %@", message) }
+            let restored = max(0, min(state.position, current.duration))
+            stream.start(url: current.url, at: restored, volume: volume, autoplay: false)
+            currentTime = restored
+            playbackProgress = current.duration > 0 ? restored / current.duration : 0
+            isPlaying = false
+            updateNowPlaying(track: current)
+            savePlaybackState(force: true)
+            return
+        }
 
-        player.replaceCurrentItem(
-            with:
-                item
-        )
-
-        player.volume =
-            volume
+        opusPlayer?.stop()
+        opusPlayer = nil
+        let item = makePlayerItem(url: current.url)
+        player.replaceCurrentItem(with: item)
+        player.volume = volume
 
 
         let restoredPosition =
@@ -1168,13 +1207,38 @@ class AudioEngineManager: ObservableObject {
 
 
 
-        let playerItem =
-            makePlayerItem(
-                url:
-                    track.url
-            )
+        if OggOpus.isOpus(track.url) {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            detachTimeObserver()
+            detachEndObserver()
+            opusPlayer?.stop()
+            let stream = OpusStreamPlayer()
+            opusPlayer = stream
+            stream.onProgress = { [weak self] seconds in
+                guard let self, self.currentTrack?.id == track.id else { return }
+                self.currentTime = seconds
+                self.playbackProgress = track.duration > 0 ? min(1, seconds / track.duration) : 0
+                self.updatePlaybackState()
+                self.savePlaybackState()
+            }
+            stream.onFinish = { [weak self] in
+                guard let self, self.currentTrack?.id == track.id else { return }
+                self.handleTrackEnded()
+            }
+            stream.onFailure = { [weak self] message in
+                guard let self, self.currentTrack?.id == track.id else { return }
+                self.isPlaying = false
+                NSLog("Toyako Opus playback error: %@", message)
+            }
+            stream.start(url: track.url, at: 0, volume: volume)
+            finalizeOpusPlay(track: track)
+            return
+        }
 
-
+        opusPlayer?.stop()
+        opusPlayer = nil
+        let playerItem = makePlayerItem(url: track.url)
         player.volume = volume
         player.removeAllItems()
         player.replaceCurrentItem(with: playerItem)
@@ -1239,6 +1303,14 @@ class AudioEngineManager: ObservableObject {
     }
 
 
+    private func finalizeOpusPlay(track: LocalTrack) {
+        isPlaying = true
+        currentTime = 0
+        playbackProgress = 0
+        updateNowPlaying(track: track)
+        savePlaybackState(force: true)
+    }
+
     // MARK: - Track Ended
 
     private func handleTrackEnded() {
@@ -1253,7 +1325,7 @@ class AudioEngineManager: ObservableObject {
             if queueIndex + 1 < queue.count {
                 forward()
             } else {
-                player.pause()
+                if OggOpus.isOpus(currentTrack?.url ?? URL(fileURLWithPath: "/")) { opusPlayer?.pause() } else { player.pause() }
                 isPlaying = false
                 didFinishCurrentTrack = true
                 currentTime = 0
@@ -1374,7 +1446,7 @@ class AudioEngineManager: ObservableObject {
             return
         }
 
-        player.pause()
+        if OggOpus.isOpus(currentTrack?.url ?? URL(fileURLWithPath: "/")) { opusPlayer?.pause() } else { player.pause() }
         isPlaying = false
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -1396,6 +1468,8 @@ class AudioEngineManager: ObservableObject {
         isPlaying = shouldPlay
 
         let player = self.player
+        let opus = self.opusPlayer
+        let isOpus = currentTrack.map { OggOpus.isOpus($0.url) } ?? false
         audioControlQueue.async { [weak self] in
             if shouldPlay {
                 let session = AVAudioSession.sharedInstance()
@@ -1409,9 +1483,9 @@ class AudioEngineManager: ObservableObject {
                     DispatchQueue.main.async { self?.isPlaying = false }
                     return
                 }
-                player.playImmediately(atRate: 1.0)
+                if isOpus { opus?.resume() } else { player.playImmediately(atRate: 1.0) }
             } else {
-                player.pause()
+                if isOpus { opus?.pause() } else { player.pause() }
             }
 
             DispatchQueue.main.async {
@@ -1543,6 +1617,15 @@ class AudioEngineManager: ObservableObject {
 
         pendingSeekTarget = clampedTime
         pendingSeekTrackID = currentTrack?.id
+
+        if OggOpus.isOpus(currentTrack?.url ?? URL(fileURLWithPath: "/")) {
+            opusPlayer?.seek(to: clampedTime)
+            currentTime = clampedTime
+            playbackProgress = clampedTime / duration
+            updatePlaybackState()
+            savePlaybackState(force: true)
+            return
+        }
 
         player.seek(
             to:
@@ -2033,7 +2116,7 @@ class AudioEngineManager: ObservableObject {
                 }
 
                 self.wasPlayingBeforeInterruption = self.isPlaying
-                self.player.pause()
+                if OggOpus.isOpus(self.currentTrack?.url ?? URL(fileURLWithPath: "/")) { self.opusPlayer?.pause() } else { self.player.pause() }
                 self.isPlaying = false
                 self.updatePlaybackState()
                 self.savePlaybackState(force: true)
@@ -2043,7 +2126,7 @@ class AudioEngineManager: ObservableObject {
                 guard self.activateAudioSessionForPlayback() else { return }
 
                 if self.wasPlayingBeforeInterruption {
-                    self.player.play()
+                    if OggOpus.isOpus(self.currentTrack?.url ?? URL(fileURLWithPath: "/")) { self.opusPlayer?.resume() } else { self.player.play() }
                     self.isPlaying = true
                 }
 
@@ -2145,7 +2228,7 @@ class AudioEngineManager: ObservableObject {
 
         guard activateAudioSessionForPlayback() else { return false }
 
-        player.playImmediately(atRate: 1.0)
+        if OggOpus.isOpus(currentTrack?.url ?? URL(fileURLWithPath: "/")) { opusPlayer?.resume() } else { player.playImmediately(atRate: 1.0) }
         isPlaying = true
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -2337,7 +2420,7 @@ class AudioEngineManager: ObservableObject {
 
     func pauseFromRemote() {
         guard isPlaying else { return }
-        player.pause()
+        if OggOpus.isOpus(currentTrack?.url ?? URL(fileURLWithPath: "/")) { opusPlayer?.pause() } else { player.pause() }
         isPlaying = false
         updatePlaybackState()
         savePlaybackState(force: true)
@@ -2356,6 +2439,7 @@ class AudioEngineManager: ObservableObject {
             force:
                 true
         )
+        opusPlayer?.stop()
 
         detachTimeObserver()
         detachEndObserver()
