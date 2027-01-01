@@ -14,7 +14,6 @@ struct ToyakoPreferences {
     static let bleedingEffectKey = "Toyako.Appearance.BleedingEffect.Restored"
     static let libraryArtworkSizeKey = "Toyako.Appearance.LibraryArtworkSize"
     static let appearanceKey = "Toyako.Appearance.ColorScheme"
-    static let liquidGlassKey = "Toyako.Appearance.LiquidGlass"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -29,8 +28,7 @@ struct ToyakoPreferences {
             bleedingEffectKey: true,
             // Small enough for two columns on iPhone.
             libraryArtworkSizeKey: UIDevice.current.userInterfaceIdiom == .phone ? 130.0 : 180.0,
-            appearanceKey: "system",
-            liquidGlassKey: true
+            appearanceKey: "system"
         ])
 
         // Move users of removed styles to the closest remaining one.

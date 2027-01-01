@@ -24,7 +24,6 @@ struct SettingsView: View {
     @State private var lyricsFontScaleDraft = 1.0
     @State private var lyricsLineSpacingDraft = 30.0
     @AppStorage(ToyakoPreferences.appearanceKey) private var appearance = AppAppearance.system.rawValue
-    @AppStorage(ToyakoPreferences.liquidGlassKey) private var liquidGlassEnabled = true
     @State private var showClearArtistArtworkConfirmation = false
     @State private var artistArtworkStatus: String?
     @State private var showReleaseNotes = false
