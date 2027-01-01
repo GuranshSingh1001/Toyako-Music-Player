@@ -305,7 +305,7 @@ struct ContentView: View {
                 tabDestination { tabContent(for: .allPlaylists) }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .tabViewStyle(.tabBarOnly)
         .tint(ToyakoDesign.Color.accent)
     }
 
