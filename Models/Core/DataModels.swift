@@ -78,11 +78,21 @@ struct Playlist: Identifiable, Codable {
     let id: UUID
     var name: String
     var trackURLs: [URL]
+    /// Optional checksum map (`canonicalPath` -> `"size:sha256"`) so playlist
+    /// entries remain recoverable even if a file is moved across multiple scans
+    /// or its old track record is no longer in `cachedTracks`.
+    var trackChecksums: [String: String]?
 
-    init(id: UUID = UUID(), name: String, trackURLs: [URL] = []) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        trackURLs: [URL] = [],
+        trackChecksums: [String: String]? = nil
+    ) {
         self.id = id
         self.name = name
         self.trackURLs = trackURLs
+        self.trackChecksums = trackChecksums
     }
 }
 

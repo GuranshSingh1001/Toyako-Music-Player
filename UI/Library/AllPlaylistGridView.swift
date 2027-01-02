@@ -20,7 +20,8 @@ struct AllPlaylistsGridView: View {
             ?? playlists
                 .first
                 .flatMap { playlist in
-                    library.tracks.first(where: { track in playlist.trackURLs.contains { $0.standardizedFileURL.path == track.url.standardizedFileURL.path } })
+                    let playlistKeys = Set(playlist.trackURLs.map { LocalLibrary.canonicalPath($0) })
+                    return library.tracks.first { playlistKeys.contains(LocalLibrary.canonicalPath($0.url)) }
                 }
                 .flatMap { library.artworkURL(for: $0) }
     }
@@ -38,9 +39,9 @@ struct AllPlaylistsGridView: View {
                     rowSpacing: 24,
                     columnSpacing: 18
                 ) { playlist in
-                    let playlistPaths = Set(playlist.trackURLs.map { $0.standardizedFileURL.path })
+                    let playlistPaths = Set(playlist.trackURLs.map { LocalLibrary.canonicalPath($0) })
                     let playlistTracks = library.tracks.filter {
-                        playlistPaths.contains($0.url.standardizedFileURL.path)
+                        playlistPaths.contains(LocalLibrary.canonicalPath($0.url))
                     }
 
                     NavigationLink {
@@ -262,12 +263,12 @@ struct PlaylistDetailView: View {
 
     private var currentTracks: [LocalTrack] {
         let tracksByPath = Dictionary(
-            library.tracks.map { ($0.url.standardizedFileURL.path, $0) },
+            library.tracks.map { (LocalLibrary.canonicalPath($0.url), $0) },
             uniquingKeysWith: { first, _ in first }
         )
         var seen = Set<String>()
         let orderedTracks: [LocalTrack] = currentPlaylist.trackURLs.compactMap { url -> LocalTrack? in
-            let path = url.standardizedFileURL.path
+            let path = LocalLibrary.canonicalPath(url)
             guard seen.insert(path).inserted else { return nil }
             return tracksByPath[path]
         }

@@ -321,10 +321,9 @@ struct HomeView: View {
         // every featured playlist (O(playlists × playlistTracks × libraryTracks)).
         // Home can therefore become disproportionately expensive to reconcile
         // when its overlay is dismissed on a large library.
-        let tracksByURL = Dictionary(
-            uniqueKeysWithValues: tracks.map {
-                ($0.url.standardizedFileURL, $0)
-            }
+        let tracksByPath = Dictionary(
+            tracks.map { (LocalLibrary.canonicalPath($0.url), $0) },
+            uniquingKeysWith: { first, _ in first }
         )
 
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -332,9 +331,9 @@ struct HomeView: View {
                 ForEach(items) { playlist in
                     var seenPaths = Set<String>()
                     let playlistTracks = playlist.trackURLs.compactMap { playlistURL -> LocalTrack? in
-                        let path = playlistURL.standardizedFileURL.path
+                        let path = LocalLibrary.canonicalPath(playlistURL)
                         guard seenPaths.insert(path).inserted else { return nil }
-                        return tracksByURL[playlistURL.standardizedFileURL]
+                        return tracksByPath[path]
                     }
 
                     NavigationLink {
