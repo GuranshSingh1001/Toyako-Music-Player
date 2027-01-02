@@ -143,6 +143,136 @@ class LocalLibrary:
         return relative.isEmpty ? nil : relative
     }
 
+    /// O(1) lookup index over a `[path: "size:sha256"]` checksum dictionary.
+    /// Avoids scanning the entire map on every relative-path fallback.
+    nonisolated struct ChecksumIndex {
+        let byCanonicalPath: [String: String]
+        let byRelativePath: [String: String]
+
+        init(_ map: [String: String]) {
+            var byCanonical: [String: String] = [:]
+            var byRelative: [String: String] = [:]
+            byCanonical.reserveCapacity(map.count)
+            byRelative.reserveCapacity(map.count)
+            for (rawPath, record) in map {
+                let key = LocalLibrary.canonicalPath(rawPath)
+                byCanonical[key] = record
+                if let rel = LocalLibrary.documentsRelativePath(for: key), byRelative[rel] == nil {
+                    byRelative[rel] = record
+                }
+            }
+            self.byCanonicalPath = byCanonical
+            self.byRelativePath = byRelative
+        }
+
+        func record(forPath rawPath: String) -> String? {
+            let key = LocalLibrary.canonicalPath(rawPath)
+            if let direct = byCanonicalPath[key] { return direct }
+            if let rel = LocalLibrary.documentsRelativePath(for: key),
+               let byRel = byRelativePath[rel] {
+                return byRel
+            }
+            return nil
+        }
+
+        func record(for url: URL) -> String? {
+            record(forPath: LocalLibrary.canonicalPath(url))
+        }
+    }
+
+    /// O(1) multi-key lookup index over `[LocalTrack]`.
+    nonisolated struct TrackIndex {
+        let byID: [UUID: LocalTrack]
+        let byCanonicalPath: [String: LocalTrack]
+        let byRelativePath: [String: LocalTrack]
+        let byDigest: [String: [LocalTrack]]
+        let byNameAndSize: [String: [LocalTrack]]
+        let fingerprintsByPath: [String: ToyakoFileFingerprint]
+        let checksumIndex: ChecksumIndex
+
+        init(
+            tracks: [LocalTrack],
+            checksums: [String: String] = [:],
+            fingerprints: [String: ToyakoFileFingerprint] = [:]
+        ) {
+            let cIndex = ChecksumIndex(checksums)
+            var fpMap: [String: ToyakoFileFingerprint] = [:]
+            fpMap.reserveCapacity(fingerprints.count)
+            for (rawPath, fp) in fingerprints {
+                fpMap[LocalLibrary.canonicalPath(rawPath)] = fp
+            }
+
+            var idMap: [UUID: LocalTrack] = [:]
+            var pathMap: [String: LocalTrack] = [:]
+            var relMap: [String: LocalTrack] = [:]
+            var digestMap: [String: [LocalTrack]] = [:]
+            var nameSizeMap: [String: [LocalTrack]] = [:]
+            idMap.reserveCapacity(tracks.count)
+            pathMap.reserveCapacity(tracks.count)
+            relMap.reserveCapacity(tracks.count)
+
+            for track in tracks {
+                idMap[track.id] = track
+                let key = LocalLibrary.canonicalPath(track.url)
+                if pathMap[key] == nil { pathMap[key] = track }
+                if let rel = LocalLibrary.documentsRelativePath(for: key), relMap[rel] == nil {
+                    relMap[rel] = track
+                }
+                if let record = cIndex.record(forPath: key) {
+                    let digest = LocalLibrary.parseChecksumRecord(record).digest
+                    if !digest.isEmpty {
+                        digestMap[digest, default: []].append(track)
+                    }
+                }
+                if let fp = fpMap[key], fp.size > 0 {
+                    let nameSizeKey = "\(track.url.lastPathComponent.lowercased())|\(fp.size)"
+                    nameSizeMap[nameSizeKey, default: []].append(track)
+                }
+            }
+
+            self.byID = idMap
+            self.byCanonicalPath = pathMap
+            self.byRelativePath = relMap
+            self.byDigest = digestMap
+            self.byNameAndSize = nameSizeMap
+            self.fingerprintsByPath = fpMap
+            self.checksumIndex = cIndex
+        }
+
+        func resolve(_ track: LocalTrack, storedChecksum: String? = nil) -> LocalTrack? {
+            if let byID = byID[track.id] { return byID }
+
+            let targetKey = LocalLibrary.canonicalPath(track.url)
+            if let byPath = byCanonicalPath[targetKey] { return byPath }
+
+            if let rel = LocalLibrary.documentsRelativePath(for: targetKey),
+               let byRel = byRelativePath[rel] {
+                return byRel
+            }
+
+            let record = storedChecksum ?? checksumIndex.record(forPath: targetKey)
+            if let record {
+                let digest = LocalLibrary.parseChecksumRecord(record).digest
+                if !digest.isEmpty, let matching = byDigest[digest] {
+                    let targetName = track.url.lastPathComponent.lowercased()
+                    return matching.first { $0.url.lastPathComponent.lowercased() == targetName } ?? matching.first
+                }
+            }
+
+            // Unique (filename + exact byte size) fallback ONLY when no checksum exists yet.
+            if record == nil,
+               let oldSize = fingerprintsByPath[targetKey]?.size,
+               oldSize > 0 {
+                let nameSizeKey = "\(track.url.lastPathComponent.lowercased())|\(oldSize)"
+                if let matching = byNameAndSize[nameSizeKey], matching.count == 1 {
+                    return matching[0]
+                }
+            }
+
+            return nil
+        }
+    }
+
     nonisolated static func checksumRecord(forPath rawPath: String, in map: [String: String]) -> String? {
         if let direct = map[rawPath] { return direct }
         let canonical = canonicalPath(rawPath)
@@ -165,12 +295,12 @@ class LocalLibrary:
         return (nil, record)
     }
 
-    private func knownChecksum(for url: URL, playlist: Playlist? = nil) -> String? {
+    private func knownChecksum(for url: URL, playlist: Playlist? = nil, cachedIndex: ChecksumIndex) -> String? {
         if let playlistChecksums = playlist?.trackChecksums,
            let record = Self.checksumRecord(forPath: url.path, in: playlistChecksums) {
             return record
         }
-        return Self.checksumRecord(forPath: url.path, in: cachedChecksums)
+        return cachedIndex.record(for: url)
     }
 
     private func playlistReferencePaths() -> Set<String> {
@@ -181,6 +311,17 @@ class LocalLibrary:
             }
         }
         return paths
+    }
+
+    private func hasUnresolvedPlaylistEntries() -> Bool {
+        guard !playlists.isEmpty else { return false }
+        let currentKeys = Set(tracks.map { Self.canonicalPath($0.url) })
+        for playlist in playlists {
+            for url in playlist.trackURLs where !currentKeys.contains(Self.canonicalPath(url)) {
+                return true
+            }
+        }
+        return false
     }
 
     var checksumsSnapshot: [String: String] { cachedChecksums }
@@ -215,59 +356,11 @@ class LocalLibrary:
         storedChecksum: String? = nil
     ) -> LocalTrack? {
         guard !candidates.isEmpty else { return nil }
-
-        // 1. Exact ID match (fastest and preferred when identity survived).
-        if let byID = candidates.first(where: { $0.id == track.id }) {
-            return byID
-        }
-
-        // 2. Canonical path match (/var/ vs /private/var/).
-        let targetKey = canonicalPath(track.url)
-        if let byPath = candidates.first(where: { canonicalPath($0.url) == targetKey }) {
-            return byPath
-        }
-
-        // 3. Documents/-relative path match (survives container UUID rotation).
-        if let rel = documentsRelativePath(for: targetKey),
-           let byRelative = candidates.first(where: { documentsRelativePath(for: $0.url.path) == rel }) {
-            return byRelative
-        }
-
-        // 4. Exact SHA-256 checksum match.
-        let record = storedChecksum ?? checksumRecord(forPath: targetKey, in: checksums)
-        if let record {
-            let digest = parseChecksumRecord(record).digest
-            if !digest.isEmpty {
-                let matching = candidates.filter { candidate in
-                    guard let candidateRecord = checksumRecord(forPath: candidate.url.path, in: checksums) else {
-                        return false
-                    }
-                    return parseChecksumRecord(candidateRecord).digest == digest
-                }
-                let targetName = track.url.lastPathComponent.lowercased()
-                if let exact = matching.first(where: { $0.url.lastPathComponent.lowercased() == targetName }) ?? matching.first {
-                    return exact
-                }
-            }
-        }
-
-        // 5. Unique (filename + exact byte size) fallback ONLY when no checksum
-        // record exists yet (e.g., moved before background hashing finished).
-        if record == nil,
-           let oldSize = (fingerprints[targetKey] ?? fingerprints[track.url.standardizedFileURL.path])?.size,
-           oldSize > 0 {
-            let targetName = track.url.lastPathComponent.lowercased()
-            let matching = candidates.filter { candidate in
-                let key = canonicalPath(candidate.url)
-                let size = (fingerprints[key] ?? fingerprints[candidate.url.standardizedFileURL.path])?.size
-                return size == oldSize && candidate.url.lastPathComponent.lowercased() == targetName
-            }
-            if matching.count == 1 {
-                return matching[0]
-            }
-        }
-
-        return nil
+        return TrackIndex(
+            tracks: candidates,
+            checksums: checksums,
+            fingerprints: fingerprints
+        ).resolve(track, storedChecksum: storedChecksum)
     }
 
     // MARK: - Scanning
@@ -280,35 +373,38 @@ class LocalLibrary:
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
         let checksums = cachedChecksums
-        let unifiedCache = ToyakoUnifiedCache.load()
-        var combinedChecksums: [String: String] = [:]
+        var playlistChecksumsSnapshot: [String: String] = [:]
         for playlist in playlists {
             guard let stored = playlist.trackChecksums else { continue }
             for (path, record) in stored {
-                combinedChecksums[Self.canonicalPath(path)] = record
+                playlistChecksumsSnapshot[Self.canonicalPath(path)] = record
             }
         }
-        if let historyChecksums = unifiedCache?.recentlyPlayedChecksums {
-            for (path, record) in historyChecksums {
-                combinedChecksums[Self.canonicalPath(path)] = record
-            }
-        }
-        for (path, record) in checksums {
-            combinedChecksums[Self.canonicalPath(path)] = record
-        }
-        let savedPlayback = ToyakoUnifiedCache.loadPlaybackState()
-            ?? unifiedCache?.playbackState
-        let playbackRecoveryTracks = (savedPlayback?.queue ?? [])
-            + (savedPlayback?.originalQueue ?? [])
-            + (unifiedCache?.recentlyPlayed ?? [])
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
         }
 
         scanTask = Task(priority: .utility) { [weak self] in
-            // Let the cached library render first. The filesystem scan never
-            // blocks the first SwiftUI frame.
+            // Let the cached library render first. Both cache loading and
+            // filesystem scanning stay completely off the main thread.
             await Task.yield()
+
+            let unifiedCache = ToyakoUnifiedCache.load()
+            var combinedChecksums = playlistChecksumsSnapshot
+            if let historyChecksums = unifiedCache?.recentlyPlayedChecksums {
+                for (path, record) in historyChecksums {
+                    combinedChecksums[Self.canonicalPath(path)] = record
+                }
+            }
+            for (path, record) in checksums {
+                combinedChecksums[Self.canonicalPath(path)] = record
+            }
+            let savedPlayback = ToyakoUnifiedCache.loadPlaybackState()
+                ?? unifiedCache?.playbackState
+            let playbackRecoveryTracks = (savedPlayback?.queue ?? [])
+                + (savedPlayback?.originalQueue ?? [])
+                + (unifiedCache?.recentlyPlayed ?? [])
+            let combinedIndex = ChecksumIndex(combinedChecksums)
 
             let scan = await Self.runIncrementalScan(
                 cachedTracks: cachedTracks,
@@ -359,7 +455,7 @@ class LocalLibrary:
                         guard let newURL = newURLByID[oldTrack.id] else { continue }
                         let newPath = Self.canonicalPath(newURL)
                         guard oldPath != newPath,
-                              let record = Self.checksumRecord(forPath: oldPath, in: combinedChecksums) else {
+                              let record = combinedIndex.record(forPath: oldPath) else {
                             continue
                         }
                         self.cachedChecksums[newPath] = record
@@ -532,9 +628,10 @@ class LocalLibrary:
             }
         }
 
+        let checksumIndex = ChecksumIndex(cachedChecksums)
         let checksumCandidates = recoveryCandidatesByPath.values.filter { track in
             let oldPath = Self.canonicalPath(track.url)
-            return !currentPaths.contains(oldPath) && Self.checksumRecord(forPath: oldPath, in: cachedChecksums) != nil
+            return !currentPaths.contains(oldPath) && checksumIndex.record(forPath: oldPath) != nil
         }
         // A checksum match is one-to-one: identical audio files must not all
         // inherit the same cached track identity.
@@ -542,7 +639,7 @@ class LocalLibrary:
         var legacyCandidatesByFilename: [String: [LocalTrack]] = [:]
         for candidate in checksumCandidates {
             let oldPath = Self.canonicalPath(candidate.url)
-            let record = Self.checksumRecord(forPath: oldPath, in: cachedChecksums) ?? ""
+            let record = checksumIndex.record(forPath: oldPath) ?? ""
             let parsed = Self.parseChecksumRecord(record)
             if let storedSize = parsed.size {
                 candidatesBySize[storedSize, default: []].append(candidate)
@@ -584,7 +681,7 @@ class LocalLibrary:
 
             let match = candidates.first { candidate in
                 let oldPath = Self.canonicalPath(candidate.url)
-                let record = Self.checksumRecord(forPath: oldPath, in: cachedChecksums) ?? ""
+                let record = checksumIndex.record(forPath: oldPath) ?? ""
                 let storedDigest = Self.parseChecksumRecord(record).digest
                 return !storedDigest.isEmpty && storedDigest == digest
             }
@@ -806,9 +903,14 @@ class LocalLibrary:
     }
 
     private func unresolvedPlaylistCandidateURLs() -> [URL] {
+        let cachedIndex = ChecksumIndex(cachedChecksums)
         let currentByPath = Dictionary(
             tracks.map { (Self.canonicalPath($0.url), $0) },
             uniquingKeysWith: { first, _ in first }
+        )
+        let canonicalFingerprints = Dictionary(
+            cachedFingerprints.map { (Self.canonicalPath($0.key), $0.value) },
+            uniquingKeysWith: { _, newest in newest }
         )
         var targetSizes = Set<UInt64>()
         var targetNames = Set<String>()
@@ -818,24 +920,24 @@ class LocalLibrary:
                 let key = Self.canonicalPath(url)
                 guard currentByPath[key] == nil else { continue }
                 targetNames.insert(url.lastPathComponent.lowercased())
-                if let record = knownChecksum(for: url, playlist: playlist),
+                if let record = knownChecksum(for: url, playlist: playlist, cachedIndex: cachedIndex),
                    let size = Self.parseChecksumRecord(record).size {
                     targetSizes.insert(size)
-                } else if let fp = cachedFingerprints[key] ?? cachedFingerprints[url.path] {
+                } else if let fp = canonicalFingerprints[key] {
                     targetSizes.insert(fp.size)
                 }
             }
         }
 
-        // Also prioritize all currently-valid playlist tracks so newly added
-        // songs are hashed before the rest of the library.
+        // Prioritize currently-valid playlist tracks and unresolved-move
+        // candidates so playlists recover before background bulk hashing.
         let playlistPaths = playlistReferencePaths()
         var prioritized: [URL] = []
         for track in tracks {
             let key = Self.canonicalPath(track.url)
-            guard Self.checksumRecord(forPath: key, in: cachedChecksums) == nil else { continue }
+            guard cachedIndex.record(forPath: key) == nil else { continue }
             let name = track.url.lastPathComponent.lowercased()
-            let size = cachedFingerprints[key]?.size
+            let size = canonicalFingerprints[key]?.size
             if playlistPaths.contains(key)
                 || targetNames.contains(name)
                 || (size != nil && targetSizes.contains(size!)) {
@@ -851,6 +953,7 @@ class LocalLibrary:
     ) {
         guard !playlists.isEmpty else { return }
 
+        let cachedIndex = ChecksumIndex(cachedChecksums)
         let tracksByPath = Dictionary(
             tracks.map { (Self.canonicalPath($0.url), $0) },
             uniquingKeysWith: { first, _ in first }
@@ -882,7 +985,7 @@ class LocalLibrary:
         var tracksByNameAndSize: [String: [LocalTrack]] = [:]
         for track in tracks {
             let key = Self.canonicalPath(track.url)
-            if let record = Self.checksumRecord(forPath: key, in: cachedChecksums) {
+            if let record = cachedIndex.record(forPath: key) {
                 let digest = Self.parseChecksumRecord(record).digest
                 if !digest.isEmpty {
                     tracksByDigest[digest, default: []].append(track)
@@ -930,7 +1033,7 @@ class LocalLibrary:
                     let existingKey = Self.canonicalPath(normalized)
                     newURLs.append(normalized)
                     if updatedChecksums[existingKey] == nil,
-                       let record = Self.checksumRecord(forPath: existingKey, in: cachedChecksums) {
+                       let record = cachedIndex.record(forPath: existingKey) {
                         updatedChecksums[existingKey] = record
                         playlistDirty = true
                     }
@@ -941,7 +1044,7 @@ class LocalLibrary:
                 }
 
                 // Missing path — try every safe recovery mechanism in order:
-                let storedRecord = knownChecksum(for: oldURL, playlist: playlist)
+                let storedRecord = knownChecksum(for: oldURL, playlist: playlist, cachedIndex: cachedIndex)
                 let storedParsed = storedRecord.map(Self.parseChecksumRecord)
                 var matchedTrack: LocalTrack?
 
@@ -1001,7 +1104,7 @@ class LocalLibrary:
                     newURLs.append(newURL)
                     playlistDirty = true
 
-                    if let record = storedRecord ?? Self.checksumRecord(forPath: newKey, in: cachedChecksums) {
+                    if let record = storedRecord ?? cachedIndex.record(forPath: newKey) {
                         updatedChecksums[newKey] = record
                         updatedChecksums.removeValue(forKey: oldKey)
                         cachedChecksums[newKey] = record
@@ -1035,16 +1138,19 @@ class LocalLibrary:
 
     private func scheduleMissingChecksums(prioritizing: [URL] = []) {
         let snapshot = tracks
-        let known = cachedChecksums
+        let cachedIndex = ChecksumIndex(cachedChecksums)
         let fingerprints = cachedFingerprints
         let prioritySet = Set(prioritizing.map { Self.canonicalPath($0) })
         let missing = snapshot
-            .filter { Self.checksumRecord(forPath: Self.canonicalPath($0.url), in: known) == nil }
+            .filter { cachedIndex.record(forPath: Self.canonicalPath($0.url)) == nil }
             .sorted { lhs, rhs in
                 let lhsPriority = prioritySet.contains(Self.canonicalPath(lhs.url))
                 let rhsPriority = prioritySet.contains(Self.canonicalPath(rhs.url))
                 return lhsPriority && !rhsPriority
             }
+        let priorityCount = missing.reduce(0) { count, track in
+            count + (prioritySet.contains(Self.canonicalPath(track.url)) ? 1 : 0)
+        }
 
         checksumTask?.cancel()
         checksumTotalCount = snapshot.count
@@ -1054,13 +1160,14 @@ class LocalLibrary:
 
         guard !missing.isEmpty else { return }
 
-        let flushBatchSize = 10
+        let bulkFlushBatchSize = 25
 
         checksumTask = Task.detached(priority: .background) { [weak self] in
             var pendingAdditions: [String: String] = [:]
             var completed = snapshot.count - missing.count
+            var processedCount = 0
 
-            func flushAdditions(_ batch: [String: String]) async {
+            func flushAdditions(_ batch: [String: String], notifySync: Bool) async {
                 guard !batch.isEmpty else { return }
                 ToyakoUnifiedCache.update { cache in
                     var values = cache.checksums ?? [:]
@@ -1077,11 +1184,15 @@ class LocalLibrary:
                     self.cachedChecksums.merge(validBatch) { _, new in new }
                     if !validBatch.isEmpty {
                         self.backfillPlaylistChecksums(from: validBatch)
-                        self.reconcilePlaylistsWithCurrentLibrary(
-                            recoverySourceTracks: [],
-                            oldFingerprints: [:]
-                        )
-                        self.checksumRevision &+= 1
+                        if self.hasUnresolvedPlaylistEntries() {
+                            self.reconcilePlaylistsWithCurrentLibrary(
+                                recoverySourceTracks: [],
+                                oldFingerprints: [:]
+                            )
+                        }
+                        if notifySync {
+                            self.checksumRevision &+= 1
+                        }
                     }
                 }
             }
@@ -1089,7 +1200,7 @@ class LocalLibrary:
             for track in missing {
                 if Task.isCancelled {
                     // Never throw away hashes we already finished computing.
-                    await flushAdditions(pendingAdditions)
+                    await flushAdditions(pendingAdditions, notifySync: false)
                     return
                 }
                 let path = Self.canonicalPath(track.url)
@@ -1098,6 +1209,7 @@ class LocalLibrary:
                     pendingAdditions[path] = "\(fingerprint.size):\(digest)"
                     completed += 1
                 }
+                processedCount += 1
 
                 let currentCompleted = completed
                 await MainActor.run {
@@ -1105,14 +1217,17 @@ class LocalLibrary:
                     self.checksumCompletedCount = currentCompleted
                 }
 
-                if pendingAdditions.count >= flushBatchSize {
+                // Flush right as the prioritized playlist/unresolved block
+                // completes, then every 25 tracks for bulk background hashing.
+                let finishedPriorityBlock = priorityCount > 0 && processedCount == priorityCount
+                if finishedPriorityBlock || pendingAdditions.count >= bulkFlushBatchSize {
                     let batch = pendingAdditions
                     pendingAdditions.removeAll(keepingCapacity: true)
-                    await flushAdditions(batch)
+                    await flushAdditions(batch, notifySync: finishedPriorityBlock)
                 }
             }
 
-            await flushAdditions(pendingAdditions)
+            await flushAdditions(pendingAdditions, notifySync: true)
 
             guard !Task.isCancelled else { return }
 
@@ -1120,6 +1235,7 @@ class LocalLibrary:
                 guard let self else { return }
                 self.isChecksumWorking = false
                 self.isChecksumComplete = self.checksumCompletedCount == self.checksumTotalCount
+                self.checksumRevision &+= 1
             }
         }
     }
@@ -1963,6 +2079,7 @@ class LocalLibrary:
             playlists[index].trackURLs.map { Self.canonicalPath($0) }
         )
         var checksumMap = playlists[index].trackChecksums ?? [:]
+        let cachedIndex = ChecksumIndex(cachedChecksums)
         var needsHash: [URL] = []
 
         for url in trackURLs {
@@ -1970,7 +2087,7 @@ class LocalLibrary:
             let key = Self.canonicalPath(normalizedURL)
             guard existingPaths.insert(key).inserted else { continue }
             playlists[index].trackURLs.append(normalizedURL)
-            if let record = Self.checksumRecord(forPath: key, in: cachedChecksums) {
+            if let record = cachedIndex.record(forPath: key) {
                 checksumMap[key] = record
             } else {
                 needsHash.append(normalizedURL)
@@ -1999,7 +2116,8 @@ class LocalLibrary:
             uniquingKeysWith: { first, _ in first }
         )
         let selectedPaths = Set(selectedByPath.keys)
-        let existingChecksums = playlists[index].trackChecksums ?? [:]
+        let cachedIndex = ChecksumIndex(cachedChecksums)
+        let existingIndex = ChecksumIndex(playlists[index].trackChecksums ?? [:])
         var updatedChecksums: [String: String] = [:]
         var result: [URL] = []
         var includedPaths = Set<String>()
@@ -2013,8 +2131,8 @@ class LocalLibrary:
                 return
             }
             result.append(normalizedURL)
-            if let record = Self.checksumRecord(forPath: key, in: cachedChecksums)
-                ?? Self.checksumRecord(forPath: key, in: existingChecksums) {
+            if let record = cachedIndex.record(forPath: key)
+                ?? existingIndex.record(forPath: key) {
                 updatedChecksums[key] = record
             } else {
                 needsHash.append(normalizedURL)

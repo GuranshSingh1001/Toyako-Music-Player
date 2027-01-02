@@ -267,13 +267,43 @@ class AudioEngineManager: ObservableObject {
         }
     }
 
-    private func saveRecentlyPlayedCache() {
+    private func saveRecentlyPlayedCache(backfillKey: String? = nil) {
         let value = recentlyPlayed
-        let checksums = recentlyPlayedChecksums
-        recentlyPlayedPersistenceQueue.async {
+        let liveKeys = Set(value.map { LocalLibrary.canonicalPath($0.url) })
+        var checksums = recentlyPlayedChecksums
+        recentlyPlayedPersistenceQueue.async { [weak self] in
+            var backfilledRecord: String?
             ToyakoUnifiedCache.update { cache in
+                if let existing = cache.recentlyPlayedChecksums {
+                    for (path, record) in existing {
+                        let canonical = LocalLibrary.canonicalPath(path)
+                        if liveKeys.contains(canonical),
+                           checksums[canonical] == nil,
+                           checksums[path] == nil {
+                            checksums[canonical] = record
+                        }
+                    }
+                }
+                if let backfillKey,
+                   checksums[backfillKey] == nil,
+                   let stored = cache.checksums,
+                   let record = LocalLibrary.checksumRecord(forPath: backfillKey, in: stored) {
+                    checksums[backfillKey] = record
+                    backfilledRecord = record
+                }
                 cache.recentlyPlayed = value
                 cache.recentlyPlayedChecksums = checksums.isEmpty ? nil : checksums
+            }
+            if let backfillKey, let record = backfilledRecord {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let isStillLive = self.recentlyPlayed.contains {
+                        LocalLibrary.canonicalPath($0.url) == backfillKey
+                    }
+                    if isStillLive && self.recentlyPlayedChecksums[backfillKey] == nil {
+                        self.recentlyPlayedChecksums[backfillKey] = record
+                    }
+                }
             }
         }
     }
@@ -291,16 +321,11 @@ class AudioEngineManager: ObservableObject {
         }
 
         let liveKeys = Set(recentlyPlayed.map { LocalLibrary.canonicalPath($0.url) })
-        if recentlyPlayedChecksums[key] == nil,
-           let cached = ToyakoUnifiedCache.load()?.checksums,
-           let record = LocalLibrary.checksumRecord(forPath: key, in: cached) {
-            recentlyPlayedChecksums[key] = record
-        }
         recentlyPlayedChecksums = recentlyPlayedChecksums.filter {
             liveKeys.contains(LocalLibrary.canonicalPath($0.key))
         }
 
-        saveRecentlyPlayedCache()
+        saveRecentlyPlayedCache(backfillKey: key)
     }
 
     // MARK: - Persistent Playback / Resume
@@ -353,21 +378,22 @@ class AudioEngineManager: ObservableObject {
             return
         }
 
+        let trackIndex = LocalLibrary.TrackIndex(
+            tracks: libraryTracks,
+            checksums: checksums,
+            fingerprints: fingerprints
+        )
+        let historyChecksumIndex = LocalLibrary.ChecksumIndex(recentlyPlayedChecksums)
         func resolve(
             _ track: LocalTrack
         ) -> LocalTrack? {
             let key = LocalLibrary.canonicalPath(track.url)
-            let stored = LocalLibrary.checksumRecord(forPath: key, in: recentlyPlayedChecksums)
-                ?? LocalLibrary.checksumRecord(forPath: key, in: checksums)
-            return LocalLibrary.resolveTrack(
-                track,
-                in: libraryTracks,
-                checksums: checksums,
-                fingerprints: fingerprints,
-                storedChecksum: stored
-            )
+            let stored = historyChecksumIndex.record(forPath: key)
+                ?? trackIndex.checksumIndex.record(forPath: key)
+            return trackIndex.resolve(track, storedChecksum: stored)
         }
 
+        var playbackChanged = false
 
         if let current = currentTrack,
            let refreshed =
@@ -397,6 +423,7 @@ class AudioEngineManager: ObservableObject {
                     refreshed.artworkData
 
             if trackChanged {
+                playbackChanged = true
 
                 let resumePosition = currentTime
                 let shouldResumePlayback = isPlaying
@@ -479,9 +506,13 @@ class AudioEngineManager: ObservableObject {
 
         if !refreshedQueue.isEmpty {
 
+            if refreshedQueue != queue {
+                playbackChanged = true
+            }
             queue =
                 refreshedQueue
 
+            let previousIndex = queueIndex
             if let currentID =
                 currentTrack?.id,
 
@@ -505,11 +536,17 @@ class AudioEngineManager: ObservableObject {
                 queueIndex =
                     currentIndex
             }
+            if queueIndex != previousIndex {
+                playbackChanged = true
+            }
         }
 
 
         if !refreshedOriginal.isEmpty {
 
+            if refreshedOriginal != originalQueue {
+                playbackChanged = true
+            }
             originalQueue =
                 refreshedOriginal
         }
@@ -523,8 +560,8 @@ class AudioEngineManager: ObservableObject {
             guard let resolved = resolve(entry) else { return entry }
             let oldKey = LocalLibrary.canonicalPath(entry.url)
             let newKey = LocalLibrary.canonicalPath(resolved.url)
-            if let record = LocalLibrary.checksumRecord(forPath: oldKey, in: updatedHistoryChecksums)
-                ?? LocalLibrary.checksumRecord(forPath: newKey, in: checksums) {
+            if let record = historyChecksumIndex.record(forPath: oldKey)
+                ?? trackIndex.checksumIndex.record(forPath: newKey) {
                 if updatedHistoryChecksums[newKey] != record {
                     updatedHistoryChecksums[newKey] = record
                     historyChecksumsChanged = true
@@ -541,7 +578,7 @@ class AudioEngineManager: ObservableObject {
             saveRecentlyPlayedCache()
         }
 
-        if currentTrack != nil {
+        if currentTrack != nil && playbackChanged {
 
             savePlaybackState(
                 force:
@@ -593,19 +630,19 @@ class AudioEngineManager: ObservableObject {
         }
 
 
+        let trackIndex = LocalLibrary.TrackIndex(
+            tracks: libraryTracks,
+            checksums: checksums,
+            fingerprints: fingerprints
+        )
+        let historyChecksumIndex = LocalLibrary.ChecksumIndex(recentlyPlayedChecksums)
         func resolve(
             _ saved: LocalTrack
         ) -> LocalTrack? {
             let key = LocalLibrary.canonicalPath(saved.url)
-            let stored = LocalLibrary.checksumRecord(forPath: key, in: recentlyPlayedChecksums)
-                ?? LocalLibrary.checksumRecord(forPath: key, in: checksums)
-            return LocalLibrary.resolveTrack(
-                saved,
-                in: libraryTracks,
-                checksums: checksums,
-                fingerprints: fingerprints,
-                storedChecksum: stored
-            )
+            let stored = historyChecksumIndex.record(forPath: key)
+                ?? trackIndex.checksumIndex.record(forPath: key)
+            return trackIndex.resolve(saved, storedChecksum: stored)
         }
 
 
