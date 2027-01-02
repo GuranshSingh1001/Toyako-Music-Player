@@ -38,6 +38,27 @@ class LocalLibrary:
     @Published private(set) var isChecksumComplete: Bool = false
     @Published private(set) var isScanComplete: Bool = false
     @Published private(set) var checksumRevision: Int = 0
+    @Published var importErrorMessage: String?
+
+    nonisolated static let audioExtensions: Set<String> = [
+        "mp3", "m4a", "mp4", "wav", "wave", "flac",
+        "aac", "aiff", "aif", "alac", "caf", "opus"
+    ]
+
+    nonisolated static let lyricExtensions: Set<String> = [
+        "lrc", "ttml", "yaml", "yml"
+    ]
+
+    struct ImportFailure: Sendable {
+        let filename: String
+        let reason: String
+    }
+
+    struct StagedImportBatch: Sendable {
+        let urls: [URL]
+        let stagingDirectory: URL?
+        let failures: [ImportFailure]
+    }
 
     private var cachedFingerprints: [String: FileFingerprint] = [:]
     private var cachedChecksums: [String: String] = [:]
@@ -513,11 +534,6 @@ class LocalLibrary:
             return (cachedTracks, cachedFingerprints)
         }
 
-        let audioExtensions: Set<String> = [
-            "mp3", "m4a", "mp4", "wav", "wave", "flac",
-            "aac", "aiff", "aif", "alac", "caf", "opus"
-        ]
-
         var files: [(url: URL, fingerprint: FileFingerprint)] = []
 
         guard let enumerator = fileManager.enumerator(
@@ -539,7 +555,7 @@ class LocalLibrary:
         }
 
         while let url = enumerator.nextObject() as? URL {
-                guard audioExtensions.contains(
+                guard Self.audioExtensions.contains(
                     url.pathExtension.lowercased()
                 ) else {
                     continue
@@ -1777,164 +1793,336 @@ class LocalLibrary:
 
     // MARK: - Import
 
-    func importExternalURLs(
-        _ urls:
-            [URL]
-    ) {
+    /// Claims picked files synchronously before `UIDocumentPickerDelegate`
+    /// returns so iOS cannot purge temporary `Inbox` copies before the async
+    /// import task runs. Original files outside the app's temp/`Inbox` folder
+    /// are always copied (never moved) using `NSFileCoordinator`.
+    nonisolated static func stageImportedURLs(_ urls: [URL]) -> StagedImportBatch {
+        guard !urls.isEmpty else {
+            return StagedImportBatch(urls: [], stagingDirectory: nil, failures: [])
+        }
 
-        guard !urls.isEmpty
-        else {
+        let fileManager = FileManager.default
+        let stagingDirectory = fileManager.temporaryDirectory
+            .appendingPathComponent("ToyakoImport-\(UUID().uuidString)", isDirectory: true)
+
+        var stagedURLs: [URL] = []
+        var failures: [ImportFailure] = []
+
+        do {
+            try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        } catch {
+            let reason = error.localizedDescription
+            failures = urls.map { ImportFailure(filename: $0.lastPathComponent, reason: reason) }
+            return StagedImportBatch(urls: [], stagingDirectory: nil, failures: failures)
+        }
+
+        for sourceURL in urls {
+            // Put each file in its own UUID subdirectory so identically named
+            // files picked from different folders never overwrite each other.
+            let slotDirectory = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let stagedURL = slotDirectory.appendingPathComponent(sourceURL.lastPathComponent)
+
+            do {
+                try copyFileWithCoordination(
+                    from: sourceURL,
+                    to: stagedURL,
+                    preferMoveIfTemporary: true,
+                    fileManager: fileManager
+                )
+                stagedURLs.append(stagedURL)
+            } catch {
+                try? fileManager.removeItem(at: slotDirectory)
+                print("Toyako import staging failed for \(sourceURL.lastPathComponent): \(error)")
+                failures.append(
+                    ImportFailure(
+                        filename: sourceURL.lastPathComponent,
+                        reason: error.localizedDescription
+                    )
+                )
+            }
+        }
+
+        return StagedImportBatch(
+            urls: stagedURLs,
+            stagingDirectory: stagedURLs.isEmpty ? nil : stagingDirectory,
+            failures: failures
+        )
+    }
+
+    func importExternalURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        importExternalURLs(
+            StagedImportBatch(urls: urls, stagingDirectory: nil, failures: [])
+        )
+    }
+
+    func importExternalURLs(_ batch: StagedImportBatch) {
+        guard !batch.urls.isEmpty || !batch.failures.isEmpty else {
             return
         }
 
-        statusMessage =
-            "Importing..."
+        importErrorMessage = nil
+
+        if batch.urls.isEmpty {
+            if let stagingDirectory = batch.stagingDirectory {
+                try? FileManager.default.removeItem(at: stagingDirectory)
+            }
+            importErrorMessage = Self.formatImportError(importedCount: 0, failures: batch.failures)
+            return
+        }
+
+        statusMessage = "Importing..."
 
         Task {
+            let result = await performImport(batch: batch)
 
-            let importedCount =
-                await performImport(
-                    urls:
-                        urls
-                )
-
-            self.reloadFiles()
+            if result.importedCount > 0 {
+                self.reloadFiles()
+            }
 
             // Show newly imported lyrics for the song already playing.
-            if urls.contains(where: { self.isLyricsFile($0) }) {
+            if result.importedLyrics {
                 NotificationCenter.default.post(name: .toyakoLyricsImported, object: nil)
             }
 
-            if importedCount > 0 {
-
+            if result.importedCount > 0 {
                 self.statusMessage =
-                    "Imported \(importedCount) "
-                    + (
-                        importedCount == 1
-                        ? "file"
-                        : "files"
-                    )
+                    "Imported \(result.importedCount) "
+                    + (result.importedCount == 1 ? "file" : "files")
+            }
+
+            if !result.failures.isEmpty {
+                self.importErrorMessage = Self.formatImportError(
+                    importedCount: result.importedCount,
+                    failures: result.failures
+                )
             }
         }
+    }
+
+    nonisolated
+    private static func formatImportError(
+        importedCount: Int,
+        failures: [ImportFailure]
+    ) -> String {
+        let preview = failures.prefix(5).map { "\($0.filename): \($0.reason)" }.joined(separator: "\n")
+        let remaining = failures.count > 5 ? "\n…and \(failures.count - 5) more." : ""
+        let header = importedCount > 0
+            ? "Imported \(importedCount) file\(importedCount == 1 ? "" : "s"), but \(failures.count) failed:"
+            : "Could not import \(failures.count) file\(failures.count == 1 ? "" : "s"):"
+        return "\(header)\n\n\(preview)\(remaining)"
     }
 
     nonisolated
     private func performImport(
-        urls:
-            [URL]
-    ) async -> Int {
+        batch: StagedImportBatch
+    ) async -> (importedCount: Int, importedLyrics: Bool, failures: [ImportFailure]) {
+        defer {
+            if let stagingDirectory = batch.stagingDirectory {
+                try? FileManager.default.removeItem(at: stagingDirectory)
+            }
+        }
 
-        let fileManager =
-            FileManager.default
+        let fileManager = FileManager.default
+        var failures = batch.failures
 
-        guard let documents =
-            fileManager.urls(
-                for:
-                    .documentDirectory,
-                in:
-                    .userDomainMask
-            ).first
-        else {
-            return 0
+        guard let documents = fileManager.urls(
+            for: .documentDirectory,
+            in: .userDomainMask
+        ).first else {
+            let extra = batch.urls.map {
+                ImportFailure(filename: $0.lastPathComponent, reason: "Documents directory unavailable.")
+            }
+            return (0, false, failures + extra)
         }
 
         let musicDirectory = documents.appendingPathComponent("Music", isDirectory: true)
-        try? fileManager.createDirectory(at: musicDirectory, withIntermediateDirectories: true)
+        do {
+            try fileManager.createDirectory(at: musicDirectory, withIntermediateDirectories: true)
+        } catch {
+            let extra = batch.urls.map {
+                ImportFailure(filename: $0.lastPathComponent, reason: error.localizedDescription)
+            }
+            return (0, false, failures + extra)
+        }
 
-        var importedCount =
-            0
+        var importedCount = 0
+        var importedLyrics = false
 
         // Songs first, so lyrics picked in the same batch can find them.
         let orderedURLs =
-            urls.filter { !isLyricsFile($0) }
-            + urls.filter { isLyricsFile($0) }
+            batch.urls.filter { !isLyricsFile($0) }
+            + batch.urls.filter { isLyricsFile($0) }
 
         for sourceURL in orderedURLs {
-
-            let accessing =
-                sourceURL
-                    .startAccessingSecurityScopedResource()
-
-            defer {
-
-                if accessing {
-
-                    sourceURL
-                        .stopAccessingSecurityScopedResource()
-                }
-            }
-
             if isLyricsFile(sourceURL) {
-                if importLyrics(sourceURL, into: musicDirectory, fileManager: fileManager) {
+                do {
+                    try importLyrics(sourceURL, into: musicDirectory, fileManager: fileManager)
                     importedCount += 1
+                    importedLyrics = true
+                } catch {
+                    print("Toyako lyrics import failed for \(sourceURL.lastPathComponent): \(error)")
+                    failures.append(
+                        ImportFailure(
+                            filename: sourceURL.lastPathComponent,
+                            reason: error.localizedDescription
+                        )
+                    )
                 }
                 continue
             }
 
+            let destination = uniqueDestinationURL(
+                for: sourceURL,
+                in: musicDirectory,
+                fileManager: fileManager
+            )
+
             do {
-
-                let destination =
-                    uniqueDestinationURL(
-                        for:
-                            sourceURL,
-                        in:
-                            musicDirectory,
-                        fileManager:
-                            fileManager
-                    )
-
-                try fileManager.copyItem(
-                    at:
-                        sourceURL,
-                    to:
-                        destination
+                try Self.copyFileWithCoordination(
+                    from: sourceURL,
+                    to: destination,
+                    preferMoveIfTemporary: true,
+                    fileManager: fileManager
                 )
-
                 importedCount += 1
-
             } catch {
-
-                // Try a second path for providers that
-                // return a temporary URL.
-                do {
-
-                    let data =
-                        try Data(
-                            contentsOf:
-                                sourceURL
-                        )
-
-                    let destination =
-                        uniqueDestinationURL(
-                            for:
-                                sourceURL,
-                            in:
-                                musicDirectory,
-                            fileManager:
-                                fileManager
-                        )
-
-                    try data.write(
-                        to:
-                            destination,
-                        options:
-                            .atomic
+                try? fileManager.removeItem(at: destination)
+                print("Toyako audio import failed for \(sourceURL.lastPathComponent): \(error)")
+                failures.append(
+                    ImportFailure(
+                        filename: sourceURL.lastPathComponent,
+                        reason: error.localizedDescription
                     )
-
-                    importedCount += 1
-
-                } catch {
-                    continue
-                }
+                )
             }
         }
 
-        return importedCount
+        return (importedCount, importedLyrics, failures)
+    }
+
+    nonisolated
+    private static func isTemporaryInboxURL(_ url: URL) -> Bool {
+        let resolvedPath = url.resolvingSymlinksInPath().path
+        var tempPath = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        if !tempPath.hasSuffix("/") {
+            tempPath.append("/")
+        }
+        return resolvedPath.hasPrefix(tempPath) || resolvedPath.contains("/Inbox/")
+    }
+
+    nonisolated
+    private static func copyFileWithCoordination(
+        from sourceURL: URL,
+        to destinationURL: URL,
+        preferMoveIfTemporary: Bool,
+        fileManager: FileManager = .default
+    ) throws {
+        let accessing = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessing {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let parent = destinationURL.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+
+        if preferMoveIfTemporary && isTemporaryInboxURL(sourceURL),
+           !fileManager.fileExists(atPath: destinationURL.path) {
+            do {
+                try fileManager.moveItem(at: sourceURL, to: destinationURL)
+                return
+            } catch {
+                // Fall back to coordinated copy below.
+            }
+        }
+
+        var coordinationError: NSError?
+        var copyError: Error?
+
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { coordinatedURL in
+            do {
+                if fileManager.fileExists(atPath: destinationURL.path) {
+                    // Replace atomically via temp file so existing lyrics aren't lost on error.
+                    try streamCopy(from: coordinatedURL, to: destinationURL)
+                } else {
+                    do {
+                        try fileManager.copyItem(at: coordinatedURL, to: destinationURL)
+                    } catch {
+                        try? fileManager.removeItem(at: destinationURL)
+                        try streamCopy(from: coordinatedURL, to: destinationURL)
+                    }
+                }
+            } catch {
+                copyError = error
+            }
+        }
+
+        if let error = copyError ?? coordinationError {
+            if isTemporaryInboxURL(sourceURL) {
+                if fileManager.fileExists(atPath: destinationURL.path) {
+                    try streamCopy(from: sourceURL, to: destinationURL)
+                    return
+                }
+                do {
+                    try fileManager.copyItem(at: sourceURL, to: destinationURL)
+                    return
+                } catch {
+                    try? fileManager.removeItem(at: destinationURL)
+                    try streamCopy(from: sourceURL, to: destinationURL)
+                    return
+                }
+            }
+            throw error
+        }
+    }
+
+    nonisolated
+    private static func streamCopy(from sourceURL: URL, to destinationURL: URL) throws {
+        let fileManager = FileManager.default
+        let reader = try FileHandle(forReadingFrom: sourceURL)
+        defer { try? reader.close() }
+
+        let parent = destinationURL.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+
+        let tempURL = parent.appendingPathComponent(".toyako-import-\(UUID().uuidString).tmp")
+        guard fileManager.createFile(atPath: tempURL.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: tempURL.path])
+        }
+        defer { try? fileManager.removeItem(at: tempURL) }
+
+        let writer = try FileHandle(forWritingTo: tempURL)
+        do {
+            var reachedEOF = false
+            while !reachedEOF {
+                try autoreleasepool {
+                    let chunk = try reader.read(upToCount: 1024 * 1024) ?? Data()
+                    if chunk.isEmpty {
+                        reachedEOF = true
+                        return
+                    }
+                    try writer.write(contentsOf: chunk)
+                }
+            }
+            try writer.close()
+        } catch {
+            try? writer.close()
+            throw error
+        }
+
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            try fileManager.removeItem(at: destinationURL)
+        }
+        try fileManager.moveItem(at: tempURL, to: destinationURL)
     }
 
     nonisolated
     private func isLyricsFile(_ url: URL) -> Bool {
-        ["lrc", "ttml", "yaml", "yml"].contains(url.pathExtension.lowercased())
+        Self.lyricExtensions.contains(url.pathExtension.lowercased())
     }
 
     /// Lyrics are matched to a song by file name, so they go next to the
@@ -1945,7 +2133,7 @@ class LocalLibrary:
         _ source: URL,
         into musicDirectory: URL,
         fileManager: FileManager
-    ) -> Bool {
+    ) throws {
         var name = source.deletingPathExtension().lastPathComponent
         // "Song.lyricsfile.yaml" belongs to "Song".
         var suffix = source.pathExtension.lowercased()
@@ -1962,7 +2150,9 @@ class LocalLibrary:
         ) {
             while let url = enumerator.nextObject() as? URL {
                 let songName = url.deletingPathExtension().lastPathComponent
-                guard OggOpus.isOpus(url) || UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true,
+                guard Self.audioExtensions.contains(url.pathExtension.lowercased())
+                        || OggOpus.isOpus(url)
+                        || UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true,
                       songName.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
                 else { continue }
 
@@ -1973,13 +2163,12 @@ class LocalLibrary:
 
         destination.appendPathExtension(suffix)
 
-        do {
-            let data = try Data(contentsOf: source)
-            try data.write(to: destination, options: .atomic)
-            return true
-        } catch {
-            return false
-        }
+        try Self.copyFileWithCoordination(
+            from: source,
+            to: destination,
+            preferMoveIfTemporary: true,
+            fileManager: fileManager
+        )
     }
 
     nonisolated

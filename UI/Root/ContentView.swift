@@ -95,11 +95,22 @@ struct ContentView: View {
             isPresented:
                 $showFilePicker
         ) {
-            DocumentPicker { urls in
+            DocumentPicker { batch in
                 library.importExternalURLs(
-                    urls
+                    batch
                 )
             }
+        }
+        .alert(
+            "Import Issue",
+            isPresented: Binding(
+                get: { library.importErrorMessage != nil },
+                set: { if !$0 { library.importErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(library.importErrorMessage ?? "")
         }
 
         // MARK: - Playlist Editing

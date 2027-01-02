@@ -3,23 +3,23 @@ import UniformTypeIdentifiers
 import UIKit
 
 struct DocumentPicker: UIViewControllerRepresentable {
-    let onPick: ([URL]) -> Void
+    let onPick: (LocalLibrary.StagedImportBatch) -> Void
 
     func makeUIViewController(
         context: Context
     ) -> UIDocumentPickerViewController {
 
-        // .audio is intentionally used instead of individual
-        // types such as UTType.flac. This accepts audio files
-        // supported by the system without causing the
-        // UTType.flac compiler error.
-        // Lyric and Opus files may not count as system audio, so list them by extension.
-        let lyricTypes = ["lrc", "ttml", "yaml", "yml", "opus"].compactMap {
+        // Include explicit audio UTTypes and every extension LocalLibrary scans,
+        // plus lyric extensions. Some providers (and containers like MP4/OPUS/FLAC)
+        // don't always report conformance to .audio.
+        let extraExtensions = Array(LocalLibrary.audioExtensions) + Array(LocalLibrary.lyricExtensions)
+        let extraTypes = extraExtensions.compactMap {
             UTType(filenameExtension: $0)
         }
+        let contentTypes = Array(Set([.audio, .mpeg4Audio, .mp3, .wav, .aiff] + extraTypes))
 
         let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [.audio] + lyricTypes,
+            forOpeningContentTypes: contentTypes,
             asCopy: true
         )
 
@@ -41,10 +41,10 @@ struct DocumentPicker: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: ([URL]) -> Void
+        let onPick: (LocalLibrary.StagedImportBatch) -> Void
 
         init(
-            onPick: @escaping ([URL]) -> Void
+            onPick: @escaping (LocalLibrary.StagedImportBatch) -> Void
         ) {
             self.onPick = onPick
         }
@@ -57,7 +57,10 @@ struct DocumentPicker: UIViewControllerRepresentable {
                 return
             }
 
-            onPick(urls)
+            // Stage immediately before returning so iOS cannot delete
+            // temporary Inbox copies before the async import task runs.
+            let batch = LocalLibrary.stageImportedURLs(urls)
+            onPick(batch)
         }
 
         func documentPickerWasCancelled(
