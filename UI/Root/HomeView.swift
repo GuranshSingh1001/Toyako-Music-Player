@@ -61,7 +61,11 @@ struct HomeView: View {
                     continueListening(current)
                 }
 
-                let recent = recentlyPlayed.filter { $0.id != currentTrack?.id }
+                let currentKey = currentTrack.map { LocalLibrary.canonicalPath($0.url) }
+                let recent = recentlyPlayed.filter {
+                    $0.id != currentTrack?.id
+                        && LocalLibrary.canonicalPath($0.url) != currentKey
+                }
                 if !recent.isEmpty {
                     section("Recently Played") {
                         horizontalTracks(Array(recent.prefix(12)), preservesQueue: true)
@@ -214,7 +218,11 @@ struct HomeView: View {
             HStack(spacing: 14) {
                 ForEach(items) { track in
                     Button {
-                        if let index = tracks.firstIndex(where: { $0.id == track.id }) {
+                        let resolved = library.resolveTrack(track, in: tracks) ?? track
+                        if let index = tracks.firstIndex(where: {
+                            $0.id == resolved.id
+                                || LocalLibrary.canonicalPath($0.url) == LocalLibrary.canonicalPath(resolved.url)
+                        }) {
                             if preservesQueue {
                                 onPlayTrack(index)
                             } else {

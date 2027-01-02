@@ -31,6 +31,7 @@ struct ToyakoCacheEnvelope: Codable {
     var playlists: [Playlist] = []
     var playbackState: ToyakoPlaybackState?
     var recentlyPlayed: [LocalTrack] = []
+    var recentlyPlayedChecksums: [String: String]? = nil
 }
 
 enum ToyakoUnifiedCache {

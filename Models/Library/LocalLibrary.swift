@@ -37,6 +37,7 @@ class LocalLibrary:
     @Published private(set) var isChecksumWorking: Bool = false
     @Published private(set) var isChecksumComplete: Bool = false
     @Published private(set) var isScanComplete: Bool = false
+    @Published private(set) var checksumRevision: Int = 0
 
     private var cachedFingerprints: [String: FileFingerprint] = [:]
     private var cachedChecksums: [String: String] = [:]
@@ -182,6 +183,93 @@ class LocalLibrary:
         return paths
     }
 
+    var checksumsSnapshot: [String: String] { cachedChecksums }
+    var fingerprintsSnapshot: [String: ToyakoFileFingerprint] { cachedFingerprints }
+
+    func checksumRecord(for url: URL) -> String? {
+        Self.checksumRecord(forPath: url.path, in: cachedChecksums)
+    }
+
+    /// Resolves a previously saved `LocalTrack` (e.g. from Recently Played,
+    /// Queue, or Current Track) to its live entry in `libraryTracks`, even if
+    /// the file moved folders, changed container UUID, or was re-indexed.
+    func resolveTrack(
+        _ track: LocalTrack,
+        in libraryTracks: [LocalTrack]? = nil,
+        storedChecksum: String? = nil
+    ) -> LocalTrack? {
+        Self.resolveTrack(
+            track,
+            in: libraryTracks ?? tracks,
+            checksums: cachedChecksums,
+            fingerprints: cachedFingerprints,
+            storedChecksum: storedChecksum
+        )
+    }
+
+    nonisolated static func resolveTrack(
+        _ track: LocalTrack,
+        in candidates: [LocalTrack],
+        checksums: [String: String] = [:],
+        fingerprints: [String: ToyakoFileFingerprint] = [:],
+        storedChecksum: String? = nil
+    ) -> LocalTrack? {
+        guard !candidates.isEmpty else { return nil }
+
+        // 1. Exact ID match (fastest and preferred when identity survived).
+        if let byID = candidates.first(where: { $0.id == track.id }) {
+            return byID
+        }
+
+        // 2. Canonical path match (/var/ vs /private/var/).
+        let targetKey = canonicalPath(track.url)
+        if let byPath = candidates.first(where: { canonicalPath($0.url) == targetKey }) {
+            return byPath
+        }
+
+        // 3. Documents/-relative path match (survives container UUID rotation).
+        if let rel = documentsRelativePath(for: targetKey),
+           let byRelative = candidates.first(where: { documentsRelativePath(for: $0.url.path) == rel }) {
+            return byRelative
+        }
+
+        // 4. Exact SHA-256 checksum match.
+        let record = storedChecksum ?? checksumRecord(forPath: targetKey, in: checksums)
+        if let record {
+            let digest = parseChecksumRecord(record).digest
+            if !digest.isEmpty {
+                let matching = candidates.filter { candidate in
+                    guard let candidateRecord = checksumRecord(forPath: candidate.url.path, in: checksums) else {
+                        return false
+                    }
+                    return parseChecksumRecord(candidateRecord).digest == digest
+                }
+                let targetName = track.url.lastPathComponent.lowercased()
+                if let exact = matching.first(where: { $0.url.lastPathComponent.lowercased() == targetName }) ?? matching.first {
+                    return exact
+                }
+            }
+        }
+
+        // 5. Unique (filename + exact byte size) fallback ONLY when no checksum
+        // record exists yet (e.g., moved before background hashing finished).
+        if record == nil,
+           let oldSize = (fingerprints[targetKey] ?? fingerprints[track.url.standardizedFileURL.path])?.size,
+           oldSize > 0 {
+            let targetName = track.url.lastPathComponent.lowercased()
+            let matching = candidates.filter { candidate in
+                let key = canonicalPath(candidate.url)
+                let size = (fingerprints[key] ?? fingerprints[candidate.url.standardizedFileURL.path])?.size
+                return size == oldSize && candidate.url.lastPathComponent.lowercased() == targetName
+            }
+            if matching.count == 1 {
+                return matching[0]
+            }
+        }
+
+        return nil
+    }
+
     // MARK: - Scanning
 
     func reloadFiles() {
@@ -192,21 +280,27 @@ class LocalLibrary:
         let fingerprints = cachedFingerprints
         let parserVersion = cachedParserVersion
         let checksums = cachedChecksums
-        var playlistChecksumsByPath: [String: String] = [:]
+        let unifiedCache = ToyakoUnifiedCache.load()
+        var combinedChecksums: [String: String] = [:]
         for playlist in playlists {
             guard let stored = playlist.trackChecksums else { continue }
             for (path, record) in stored {
-                playlistChecksumsByPath[Self.canonicalPath(path)] = record
+                combinedChecksums[Self.canonicalPath(path)] = record
             }
         }
-        var combinedChecksums = playlistChecksumsByPath
+        if let historyChecksums = unifiedCache?.recentlyPlayedChecksums {
+            for (path, record) in historyChecksums {
+                combinedChecksums[Self.canonicalPath(path)] = record
+            }
+        }
         for (path, record) in checksums {
             combinedChecksums[Self.canonicalPath(path)] = record
         }
         let savedPlayback = ToyakoUnifiedCache.loadPlaybackState()
-            ?? ToyakoUnifiedCache.load()?.playbackState
+            ?? unifiedCache?.playbackState
         let playbackRecoveryTracks = (savedPlayback?.queue ?? [])
             + (savedPlayback?.originalQueue ?? [])
+            + (unifiedCache?.recentlyPlayed ?? [])
         if cachedTracks.isEmpty {
             statusMessage = "Scanning..."
         }
@@ -987,6 +1081,7 @@ class LocalLibrary:
                             recoverySourceTracks: [],
                             oldFingerprints: [:]
                         )
+                        self.checksumRevision &+= 1
                     }
                 }
             }

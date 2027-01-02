@@ -708,13 +708,20 @@ private struct AudioLifecycleObserver: View {
                 // Restore the cached Now Playing identity immediately. The
                 // filesystem scan can take longer, but the mini-player should
                 // never disappear while that background reconciliation runs.
-                audioManager.restoreIfPossible(from: library.tracks)
+                audioManager.restoreIfPossible(
+                    from: library.tracks,
+                    checksums: library.checksumsSnapshot,
+                    fingerprints: library.fingerprintsSnapshot
+                )
                 synchronizeIfReady()
             }
             .onChange(of: library.isScanComplete) { _, complete in
                 if complete {
                     synchronize()
                 }
+            }
+            .onChange(of: library.checksumRevision) { _, _ in
+                synchronizeIfReady()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active {
@@ -730,8 +737,16 @@ private struct AudioLifecycleObserver: View {
 
     private func synchronize() {
         guard library.isScanComplete else { return }
-        audioManager.restoreIfPossible(from: library.tracks)
-        audioManager.synchronizeLibrary(library.tracks)
+        audioManager.restoreIfPossible(
+            from: library.tracks,
+            checksums: library.checksumsSnapshot,
+            fingerprints: library.fingerprintsSnapshot
+        )
+        audioManager.synchronizeLibrary(
+            library.tracks,
+            checksums: library.checksumsSnapshot,
+            fingerprints: library.fingerprintsSnapshot
+        )
         if let current = audioManager.currentTrack {
             library.refreshArtwork(for: current)
         }
