@@ -283,30 +283,66 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private var mainTabView: some View {
-        TabView(selection: $selectedCategory) {
-            Tab("Home", systemImage: "house", value: LibraryCategory.home) {
+        if #available(iOS 18.0, *) {
+            TabView(selection: $selectedCategory) {
+                Tab("Home", systemImage: "house", value: LibraryCategory.home) {
+                    tabDestination { homeContent }
+                }
+
+                Tab("Tracks", systemImage: "music.note", value: LibraryCategory.tracks) {
+                    tabDestination { tabContent(for: .tracks) }
+                }
+
+                Tab("Albums", systemImage: "square.stack", value: LibraryCategory.albums) {
+                    tabDestination { tabContent(for: .albums) }
+                }
+
+                Tab("Artists", systemImage: "music.mic", value: LibraryCategory.artists) {
+                    tabDestination { tabContent(for: .artists) }
+                }
+
+                Tab("Playlists", systemImage: "square.grid.2x2", value: LibraryCategory.allPlaylists) {
+                    tabDestination { tabContent(for: .allPlaylists) }
+                }
+            }
+            .tabViewStyle(.tabBarOnly)
+            .tint(ToyakoDesign.Color.accent)
+        } else {
+            TabView(selection: $selectedCategory) {
                 tabDestination { homeContent }
-            }
+                    .tabItem {
+                        Label("Home", systemImage: "house")
+                    }
+                    .tag(LibraryCategory.home)
 
-            Tab("Tracks", systemImage: "music.note", value: LibraryCategory.tracks) {
                 tabDestination { tabContent(for: .tracks) }
-            }
+                    .tabItem {
+                        Label("Tracks", systemImage: "music.note")
+                    }
+                    .tag(LibraryCategory.tracks)
 
-            Tab("Albums", systemImage: "square.stack", value: LibraryCategory.albums) {
                 tabDestination { tabContent(for: .albums) }
-            }
+                    .tabItem {
+                        Label("Albums", systemImage: "square.stack")
+                    }
+                    .tag(LibraryCategory.albums)
 
-            Tab("Artists", systemImage: "music.mic", value: LibraryCategory.artists) {
                 tabDestination { tabContent(for: .artists) }
-            }
+                    .tabItem {
+                        Label("Artists", systemImage: "music.mic")
+                    }
+                    .tag(LibraryCategory.artists)
 
-            Tab("Playlists", systemImage: "square.grid.2x2", value: LibraryCategory.allPlaylists) {
                 tabDestination { tabContent(for: .allPlaylists) }
+                    .tabItem {
+                        Label("Playlists", systemImage: "square.grid.2x2")
+                    }
+                    .tag(LibraryCategory.allPlaylists)
             }
+            .tint(ToyakoDesign.Color.accent)
         }
-        .tabViewStyle(.tabBarOnly)
-        .tint(ToyakoDesign.Color.accent)
     }
 
     @ViewBuilder
@@ -715,15 +751,15 @@ private struct AudioLifecycleObserver: View {
                 )
                 synchronizeIfReady()
             }
-            .onChange(of: library.isScanComplete) { _, complete in
+            .toyakoOnChange(of: library.isScanComplete) { complete in
                 if complete {
                     synchronize()
                 }
             }
-            .onChange(of: library.checksumRevision) { _, _ in
+            .toyakoOnChange(of: library.checksumRevision) { _ in
                 synchronizeIfReady()
             }
-            .onChange(of: scenePhase) { _, phase in
+            .toyakoOnChange(of: scenePhase) { phase in
                 if phase != .active {
                     audioManager.savePlaybackState(force: true)
                 }

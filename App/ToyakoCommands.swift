@@ -9,77 +9,116 @@ struct ToyakoCommands: Commands {
 
     var body: some Commands {
         CommandMenu("File") {
-            Button("Import Songs…", systemImage: "square.and.arrow.down") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandImportSongs, object: nil)
+            } label: {
+                Label("Import Songs…", systemImage: "square.and.arrow.down")
             }
             .keyboardShortcut("i", modifiers: [.command])
 
             Divider()
 
-            Button("New Playlist…", systemImage: "plus") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNewPlaylist, object: nil)
+            } label: {
+                Label("New Playlist…", systemImage: "plus")
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
         }
 
         CommandMenu("Playback") {
-            Button("Play / Pause", systemImage: "playpause.fill") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandTogglePlayback, object: nil)
+            } label: {
+                Label("Play / Pause", systemImage: "playpause.fill")
             }
             .keyboardShortcut(.space, modifiers: [])
 
-            Button("Previous Track", systemImage: "backward.end.fill") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandPreviousTrack, object: nil)
+            } label: {
+                Label("Previous Track", systemImage: "backward.end.fill")
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command])
 
-            Button("Next Track", systemImage: "forward.end.fill") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNextTrack, object: nil)
+            } label: {
+                Label("Next Track", systemImage: "forward.end.fill")
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command])
 
             Divider()
 
-            Button("Increase Volume", systemImage: "speaker.plus") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandRaiseVolume, object: nil)
+            } label: {
+                Label("Increase Volume", systemImage: "speaker.plus")
             }
             .keyboardShortcut(.upArrow, modifiers: [.command])
 
-            Button("Decrease Volume", systemImage: "speaker.minus") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandLowerVolume, object: nil)
+            } label: {
+                Label("Decrease Volume", systemImage: "speaker.minus")
             }
             .keyboardShortcut(.downArrow, modifiers: [.command])
 
             Divider()
 
-            Button(isNowPlayingPresented ? "Hide Now Playing" : "Show Now Playing",
-                   systemImage: "music.note") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandToggleNowPlaying, object: nil)
+            } label: {
+                Label(
+                    isNowPlayingPresented ? "Hide Now Playing" : "Show Now Playing",
+                    systemImage: "music.note"
+                )
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
 
-            Button("Show Queue", systemImage: "list.bullet") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandShowQueue, object: nil)
+            } label: {
+                Label("Show Queue", systemImage: "list.bullet")
             }
             .keyboardShortcut("q", modifiers: [.command, .shift])
         }
 
         CommandMenu("Library") {
-            Button("Home", systemImage: "house") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNavigate, object: "home")
-            }.keyboardShortcut("1", modifiers: [.command])
-            Button("Tracks", systemImage: "music.note.list") {
+            } label: {
+                Label("Home", systemImage: "house")
+            }
+            .keyboardShortcut("1", modifiers: [.command])
+
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNavigate, object: "tracks")
-            }.keyboardShortcut("2", modifiers: [.command])
-            Button("Albums", systemImage: "square.stack") {
+            } label: {
+                Label("Tracks", systemImage: "music.note.list")
+            }
+            .keyboardShortcut("2", modifiers: [.command])
+
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNavigate, object: "albums")
-            }.keyboardShortcut("3", modifiers: [.command])
-            Button("Artists", systemImage: "music.mic") {
+            } label: {
+                Label("Albums", systemImage: "square.stack")
+            }
+            .keyboardShortcut("3", modifiers: [.command])
+
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNavigate, object: "artists")
-            }.keyboardShortcut("4", modifiers: [.command])
-            Button("Playlists", systemImage: "music.note.list") {
+            } label: {
+                Label("Artists", systemImage: "music.mic")
+            }
+            .keyboardShortcut("4", modifiers: [.command])
+
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandNavigate, object: "playlists")
-            }.keyboardShortcut("5", modifiers: [.command])
+            } label: {
+                Label("Playlists", systemImage: "music.note.list")
+            }
+            .keyboardShortcut("5", modifiers: [.command])
         }
     }
 }
@@ -109,13 +148,17 @@ struct ToyakoSettingsCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Settings") {
-            Toggle("Translate Japanese Lyrics", isOn: $showTranslation)
+            if #available(iOS 18.0, *) {
+                Toggle("Translate Japanese Lyrics", isOn: $showTranslation)
+            }
             Toggle("Romanization", isOn: $showRomanization)
             Toggle("Karaoke Glow", isOn: $karaokeGlow)
             Toggle("Show Audio Information", isOn: $showAudioInfo)
             Divider()
-            Button("Open Settings…", systemImage: "gearshape") {
+            Button {
                 NotificationCenter.default.post(name: .toyakoCommandOpenSettings, object: nil)
+            } label: {
+                Label("Open Settings…", systemImage: "gearshape")
             }
         }
     }

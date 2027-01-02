@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import MediaPlayer
+#if canImport(Translation)
 import Translation
+#endif
 
 private enum ArtworkSlot: Hashable {
     case large
@@ -101,7 +103,7 @@ struct NowPlayingView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
-            .animation(.smooth(duration: 0.38), value: audioManager.currentTrack?.id)
+            .animation(.toyakoSmooth(duration: 0.38), value: audioManager.currentTrack?.id)
             .overlay(alignment: .topLeading) {
                 Button {
                     close(height: geometry.size.height)
@@ -187,7 +189,7 @@ struct NowPlayingView: View {
                 audioFormatInfo = loadedFormat
             }
         }
-        .onChange(of: isPresented) { _, presented in
+        .toyakoOnChange(of: isPresented) { presented in
             if presented {
                 dragOffset = 0
             }
@@ -266,7 +268,7 @@ struct NowPlayingView: View {
         .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
             travellingArtwork(slots: slots, fullSize: artworkSize)
         }
-        .animation(.smooth(duration: 0.42), value: activeSurface)
+        .animation(.toyakoSmooth(duration: 0.42), value: activeSurface)
     }
 
     /// One image that glides between the large slot and the thumbnail slot,
@@ -405,7 +407,7 @@ struct NowPlayingView: View {
             LyricsSourcePickerView()
                 .environmentObject(audioManager)
                 .frame(minWidth: 230, maxWidth: 300)
-                .presentationCompactAdaptation(.popover)
+                .toyakoCompactPopover()
         }
     }
 
@@ -581,7 +583,7 @@ struct NowPlayingView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.22), value: audioManager.currentTrack?.id)
-        .animation(.smooth(duration: 0.42), value: showsArtworkThumbnail)
+        .animation(.toyakoSmooth(duration: 0.42), value: showsArtworkThumbnail)
     }
 
     // MARK: - Playback Controls
@@ -798,6 +800,134 @@ private func activeLyricID(lyrics: [LyricLine], currentTime: TimeInterval) -> UU
 
 // MARK: - Smooth Lyrics View
 
+#if canImport(Translation)
+@available(iOS 18.0, *)
+private struct LyricsTranslationModifier: ViewModifier {
+    let lyrics: [LyricLine]
+    let trackID: UUID?
+    let showTranslation: Bool
+    @Binding var translations: [UUID: String]
+
+    @State private var translationConfiguration: TranslationSession.Configuration?
+
+    func body(content: Content) -> some View {
+        content
+            .translationTask(translationConfiguration) { session in
+                guard showTranslation else { return }
+
+                let japaneseLines = lyrics.filter {
+                    $0.containsJapanese && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+
+                guard !japaneseLines.isEmpty else { return }
+
+                let requests = japaneseLines.map {
+                    TranslationSession.Request(sourceText: $0.text)
+                }
+
+                do {
+                    let responses = try await session.translations(from: requests)
+                    guard !Task.isCancelled else { return }
+
+                    var result: [UUID: String] = [:]
+                    for (line, response) in zip(japaneseLines, responses) {
+                        result[line.id] = response.targetText
+                    }
+
+                    await MainActor.run {
+                        translations = result
+                    }
+                } catch {
+                    // Translation may be unavailable until Apple's Japanese and
+                    // English language models are installed. Keep the lyrics visible.
+                }
+            }
+            .onAppear {
+                updateTranslationConfiguration()
+            }
+            .onChange(of: lyrics.map(\.id)) { _, _ in
+                translations.removeAll()
+                restartTranslationSession()
+            }
+            .onChange(of: trackID) { _, _ in
+                translations.removeAll()
+                restartTranslationSession()
+            }
+            .onChange(of: showTranslation) { _, enabled in
+                translations.removeAll()
+                if enabled {
+                    restartTranslationSession()
+                } else {
+                    translationConfiguration = nil
+                }
+            }
+    }
+
+    private func updateTranslationConfiguration(invalidate: Bool = false) {
+        guard showTranslation else {
+            translationConfiguration = nil
+            return
+        }
+
+        if invalidate || translationConfiguration == nil {
+            translationConfiguration = TranslationSession.Configuration(
+                source: Locale.Language(identifier: "ja"),
+                target: Locale.Language(identifier: "en")
+            )
+        }
+    }
+
+    /// Force SwiftUI to tear down the previous TranslationSession before
+    /// starting a session for the newly loaded track. Reusing an equivalent
+    /// Configuration can otherwise leave the translation task attached to the
+    /// previous song, so the new translation does not appear until the view is
+    /// recreated.
+    private func restartTranslationSession() {
+        guard showTranslation else {
+            translationConfiguration = nil
+            return
+        }
+
+        translationConfiguration = nil
+
+        DispatchQueue.main.async {
+            guard showTranslation else { return }
+            translationConfiguration = TranslationSession.Configuration(
+                source: Locale.Language(identifier: "ja"),
+                target: Locale.Language(identifier: "en")
+            )
+        }
+    }
+}
+#endif
+
+private extension View {
+    @ViewBuilder
+    func toyakoLyricsTranslation(
+        lyrics: [LyricLine],
+        trackID: UUID?,
+        showTranslation: Bool,
+        translations: Binding<[UUID: String]>
+    ) -> some View {
+        #if canImport(Translation)
+        if #available(iOS 18.0, *) {
+            self.modifier(
+                LyricsTranslationModifier(
+                    lyrics: lyrics,
+                    trackID: trackID,
+                    showTranslation: showTranslation,
+                    translations: translations
+                )
+            )
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
 private enum LyricLineState: Equatable {
     case past
     case active
@@ -816,7 +946,6 @@ private struct SmoothLyricsView: View {
     @AppStorage(ToyakoPreferences.showRomanizationKey) private var showRomanization = true
     @AppStorage(ToyakoPreferences.translationKey) private var showTranslation = false
     @State private var translations: [UUID: String] = [:]
-    @State private var translationConfiguration: TranslationSession.Configuration?
     // Auto-scroll waits a few seconds after the user scrolls by hand.
     @State private var lastUserScroll = Date.distantPast
     @AppStorage(ToyakoPreferences.lyricsFontScaleKey) private var lyricsFontScale = 1.0
@@ -886,36 +1015,12 @@ private struct SmoothLyricsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .id("\(trackID?.uuidString ?? "none")-\(lyrics.count)-\(lyrics.first?.id.uuidString ?? "")-\(lyrics.last?.id.uuidString ?? "")")
-            .translationTask(translationConfiguration) { session in
-                guard showTranslation else { return }
-
-                let japaneseLines = lyrics.filter {
-                    $0.containsJapanese && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
-
-                guard !japaneseLines.isEmpty else { return }
-
-                let requests = japaneseLines.map {
-                    TranslationSession.Request(sourceText: $0.text)
-                }
-
-                do {
-                    let responses = try await session.translations(from: requests)
-                    guard !Task.isCancelled else { return }
-
-                    var result: [UUID: String] = [:]
-                    for (line, response) in zip(japaneseLines, responses) {
-                        result[line.id] = response.targetText
-                    }
-
-                    await MainActor.run {
-                        translations = result
-                    }
-                } catch {
-                    // Translation may be unavailable until Apple's Japanese and
-                    // English language models are installed. Keep the lyrics visible.
-                }
-            }
+            .toyakoLyricsTranslation(
+                lyrics: lyrics,
+                trackID: trackID,
+                showTranslation: showTranslation,
+                translations: $translations
+            )
             .mask {
                 LinearGradient(
                     stops: [
@@ -930,15 +1035,12 @@ private struct SmoothLyricsView: View {
             }
             .onAppear {
                 scrollToCurrentLyric(proxy: proxy, animated: false)
-                updateTranslationConfiguration()
             }
             // Lyrics are loaded asynchronously after NowPlayingView can already
             // be on screen. In that case the original onAppear fires too early,
             // before LazyVStack has the current lyric to scroll to. Re-anchor when
             // the lyric collection arrives.
-            .onChange(of: lyrics.map(\.id)) { _, _ in
-                translations.removeAll()
-                restartTranslationSession()
+            .toyakoOnChange(of: lyrics.map(\.id)) { _ in
                 DispatchQueue.main.async {
                     scrollToCurrentLyric(proxy: proxy, animated: false)
                     DispatchQueue.main.async {
@@ -946,30 +1048,17 @@ private struct SmoothLyricsView: View {
                     }
                 }
             }
-            .onChange(of: trackID) { _, newTrackID in
-                translations.removeAll()
-                restartTranslationSession()
+            .toyakoOnChange(of: trackID) { newTrackID in
                 guard newTrackID != nil else { return }
                 // Give the new lyric collection one layout pass before scrolling.
                 DispatchQueue.main.async {
                     scrollToCurrentLyric(proxy: proxy, animated: false)
                 }
             }
-            .onChange(of: showTranslation) { _, enabled in
-                translations.removeAll()
-                if enabled {
-                    restartTranslationSession()
-                } else {
-                    translationConfiguration = nil
-                }
+            .toyakoOnUserScroll {
+                lastUserScroll = Date()
             }
-            .onScrollPhaseChange { oldPhase, newPhase in
-                let byHand: [ScrollPhase] = [.interacting, .decelerating]
-                if byHand.contains(oldPhase) || byHand.contains(newPhase) {
-                    lastUserScroll = Date()
-                }
-            }
-            .onChange(of: scrollAnchorID) { _, newID in
+            .toyakoOnChange(of: scrollAnchorID) { newID in
                 guard let newID, Date().timeIntervalSince(lastUserScroll) > 3 else { return }
 
                 // The next line starts traveling into the center before its
@@ -981,42 +1070,6 @@ private struct SmoothLyricsView: View {
                     proxy.scrollTo(newID, anchor: .center)
                 }
             }
-        }
-    }
-
-    private func updateTranslationConfiguration(invalidate: Bool = false) {
-        guard showTranslation else {
-            translationConfiguration = nil
-            return
-        }
-
-        if invalidate || translationConfiguration == nil {
-            translationConfiguration = TranslationSession.Configuration(
-                source: Locale.Language(identifier: "ja"),
-                target: Locale.Language(identifier: "en")
-            )
-        }
-    }
-
-    /// Force SwiftUI to tear down the previous TranslationSession before
-    /// starting a session for the newly loaded track. Reusing an equivalent
-    /// Configuration can otherwise leave the translation task attached to the
-    /// previous song, so the new translation does not appear until the view is
-    /// recreated.
-    private func restartTranslationSession() {
-        guard showTranslation else {
-            translationConfiguration = nil
-            return
-        }
-
-        translationConfiguration = nil
-
-        DispatchQueue.main.async {
-            guard showTranslation else { return }
-            translationConfiguration = TranslationSession.Configuration(
-                source: Locale.Language(identifier: "ja"),
-                target: Locale.Language(identifier: "en")
-            )
         }
     }
 
@@ -1107,7 +1160,7 @@ private struct SmoothLyricsView: View {
                     .font(.system(size: (compact ? 42 : 50) * lyricsFontScale, weight: .bold, design: .rounded))
                     .foregroundStyle(.primary)
                     .opacity(lineOpacity(state))
-                    .animation(nil) { $0.blur(radius: lineBlur(state)) }
+                    .toyakoUnanimatedBlur(radius: lineBlur(state))
                     .scaleEffect(lineScale(state), anchor: .leading)
                     .offset(y: lineOffset(state))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1120,7 +1173,7 @@ private struct SmoothLyricsView: View {
                         .font(.system(size: (compact ? 18 : 22) * lyricsFontScale, weight: .medium, design: .rounded))
                         .foregroundStyle(.primary)
                         .opacity(romanizedOpacity(state))
-                        .animation(nil) { $0.blur(radius: lineBlur(state)) }
+                        .toyakoUnanimatedBlur(radius: lineBlur(state))
                         .offset(y: state == .past ? -7 : 0)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1135,7 +1188,7 @@ private struct SmoothLyricsView: View {
                         // Translation follows the exact same blur curve as
                         // the Japanese lyric and romanization. This keeps the
                         // past/future layers visually consistent.
-                        .animation(nil) { $0.blur(radius: lineBlur(state)) }
+                        .toyakoUnanimatedBlur(radius: lineBlur(state))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1219,11 +1272,11 @@ private struct TimedLyricPair: View {
             anchorTime = currentTime
             anchorDate = Date()
         }
-        .onChange(of: currentTime) { _, newValue in
+        .toyakoOnChange(of: currentTime) { newValue in
             anchorTime = newValue
             anchorDate = Date()
         }
-        .onChange(of: isPlaying) { _, _ in
+        .toyakoOnChange(of: isPlaying) { _ in
             anchorTime = currentTime
             anchorDate = Date()
         }
@@ -1251,7 +1304,7 @@ private struct TimedLyricPair: View {
             )
             .scaleEffect(lyricsFontScale * (compact ? 0.86 : 1.0), anchor: .leading)
             .opacity(state == .active ? 1 : (state == .future ? 0.27 : 0.12))
-            .animation(nil) { $0.blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8)) }
+            .toyakoUnanimatedBlur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8))
             .scaleEffect(state == .active ? 1 : (state == .future ? 0.985 : 0.972), anchor: .leading)
             .offset(y: state == .past ? -14 : (state == .future ? 3 : 0))
         }
@@ -1333,7 +1386,7 @@ private struct JapaneseTimedLine: View {
             }
         }
         .opacity(state == .active ? 1 : (state == .future ? 0.27 : 0.12))
-        .animation(nil) { $0.blur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8)) }
+        .toyakoUnanimatedBlur(radius: state == .active ? 0 : (state == .future ? 1.6 : 3.8))
         .scaleEffect(state == .active ? 1 : (state == .future ? 0.985 : 0.972), anchor: .leading)
         .offset(y: state == .past ? -14 : (state == .future ? 3 : 0))
     }

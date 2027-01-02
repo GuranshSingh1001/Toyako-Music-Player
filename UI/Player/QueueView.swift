@@ -75,7 +75,7 @@ struct QueueView: View {
                 .padding(.bottom, 22)
             }
             .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
+            .toyakoScrollBounceBasedOnSize()
         }
         .clipShape(RoundedRectangle(cornerRadius: ToyakoDesign.Metrics.cardRadius, style: .continuous))
         .background {
@@ -122,7 +122,7 @@ private struct QueueRow: View {
             if current {
                 Image(systemName: isPlaying ? "waveform" : "pause.fill")
                     .foregroundStyle(.tint)
-                    .contentTransition(.symbolEffect(.replace))
+                    .toyakoSymbolReplaceTransition()
             } else {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))

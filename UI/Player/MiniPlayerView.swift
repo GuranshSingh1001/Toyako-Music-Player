@@ -131,8 +131,8 @@ struct PlaybackToggleButton: View {
         Button(action: action) {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: iconSize, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.smooth(duration: 0.25), value: isPlaying)
+                .toyakoSymbolReplaceTransition()
+                .animation(.toyakoSmooth(duration: 0.25), value: isPlaying)
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }

@@ -3,7 +3,7 @@ name: Toyako
 options:
   bundleIdPrefix: com.local
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "16.0"
 
 settings:
   TARGETED_DEVICE_FAMILY: "1,2"

@@ -76,12 +76,12 @@ struct FlowLyricLine: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(isActive ? 1 : (isPast ? 0.16 : 0.30))
-        .animation(nil) { $0.blur(radius: isActive ? 0 : (isPast ? 3 : 1.4)) }
+        .toyakoUnanimatedBlur(radius: isActive ? 0 : (isPast ? 3 : 1.4))
         .scaleEffect(isActive ? 1 : 0.94, anchor: .leading)
         .animation(.spring(response: 0.55, dampingFraction: 0.82), value: isActive)
         .onAppear { anchor = (currentTime, Date()) }
-        .onChange(of: currentTime) { _, newValue in anchor = (newValue, Date()) }
-        .onChange(of: isPlaying) { _, _ in anchor = (currentTime, Date()) }
+        .toyakoOnChange(of: currentTime) { newValue in anchor = (newValue, Date()) }
+        .toyakoOnChange(of: isPlaying) { _ in anchor = (currentTime, Date()) }
     }
 
     private func secondaryText(_ text: String, size: CGFloat) -> some View {

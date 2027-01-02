@@ -58,7 +58,7 @@ struct OfflineMusicApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .onChange(of: appearance, initial: true) { _, value in
+                .toyakoOnChange(of: appearance, initial: true) { value in
                     AppAppearance(rawValue: value)?.apply()
                 }
                 .background(
@@ -87,7 +87,7 @@ struct OfflineMusicApp: App {
                     remoteServer.attach(to: audioManager)
                     remoteServer.autoStartIfEnabled()
                 }
-                .onChange(of: scenePhase) { _, phase in
+                .toyakoOnChange(of: scenePhase) { phase in
                     if phase == .background && audioManager.isPlaying {
                         // The .playback audio session keeps the app eligible to
                         // continue running while music is playing in the background.

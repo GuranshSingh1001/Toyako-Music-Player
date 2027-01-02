@@ -83,8 +83,8 @@ struct AllPlaylistsGridView: View {
                 .padding(.top, ToyakoDesign.Metrics.screenTop)
                 .padding(.bottom, ToyakoDesign.Metrics.screenBottom + 24)
             }
-                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-                .animation(.snappy(duration: 0.22), value: libraryArtworkSize)
+                .toyakoScrollBounceBasedOnSize(axes: .vertical)
+                .animation(.toyakoSnappy(duration: 0.22), value: libraryArtworkSize)
             }
         }
         .confirmationDialog(

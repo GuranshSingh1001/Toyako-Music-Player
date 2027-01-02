@@ -179,7 +179,7 @@ struct LazyArtwork: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.snappy(duration: 0.22), value: size)
+        .animation(.toyakoSnappy(duration: 0.22), value: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         // Placeholder-to-image is a content swap, not a resize, so this
         // only smooths the crossfade when artwork finishes loading — it

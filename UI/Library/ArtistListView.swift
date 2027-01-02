@@ -21,7 +21,7 @@ struct ArtistListView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
                         if artists.isEmpty {
-                            ContentUnavailableView(
+                            ToyakoEmptyStateView(
                                 "No Artists",
                                 systemImage: "music.mic",
                                 description: Text("Import music to start building your artist library.")
@@ -74,8 +74,8 @@ struct ArtistListView: View {
                     .padding(.top, ToyakoDesign.Metrics.screenTop)
                     .padding(.bottom, ToyakoDesign.Metrics.screenBottom + 24)
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-                .animation(.snappy(duration: 0.22), value: libraryArtworkSize)
+                .toyakoScrollBounceBasedOnSize(axes: .vertical)
+                .animation(.toyakoSnappy(duration: 0.22), value: libraryArtworkSize)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -643,13 +643,13 @@ private struct ArtistArtworkPickerSheet: View {
                     ProgressView("Searching Deezer…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let errorMessage {
-                    ContentUnavailableView(
+                    ToyakoEmptyStateView(
                         "Couldn't load artists",
                         systemImage: "wifi.exclamationmark",
                         description: Text(errorMessage)
                     )
                 } else if results.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
+                    ToyakoEmptyStateView.search(text: searchText)
                 } else {
                     List(results) { result in
                         Button {

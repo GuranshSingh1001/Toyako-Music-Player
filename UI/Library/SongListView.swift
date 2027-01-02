@@ -146,7 +146,7 @@ struct TrackGridView: View {
                 .padding(.top, ToyakoDesign.Metrics.screenTop)
                 .padding(.bottom, ToyakoDesign.Metrics.screenBottom + 24)
             }
-                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                .toyakoScrollBounceBasedOnSize(axes: .vertical)
             }
         }
     }

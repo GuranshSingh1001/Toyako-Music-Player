@@ -100,8 +100,8 @@ struct HomeView: View {
                 }
                 .toyakoScreenPadding()
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-            .animation(.snappy(duration: 0.22), value: libraryArtworkSize)
+            .toyakoScrollBounceBasedOnSize(axes: .vertical)
+            .animation(.toyakoSnappy(duration: 0.22), value: libraryArtworkSize)
         }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.large)
@@ -254,8 +254,8 @@ struct HomeView: View {
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
+        .toyakoScrollBounceBasedOnSize(axes: .horizontal)
+        .toyakoScrollClipDisabled()
     }
 
     private func horizontalAlbums(_ items: [AlbumGroup]) -> some View {
@@ -288,8 +288,8 @@ struct HomeView: View {
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
+        .toyakoScrollBounceBasedOnSize(axes: .horizontal)
+        .toyakoScrollClipDisabled()
     }
 
     private func horizontalArtists(_ items: [ArtistGroup]) -> some View {
@@ -319,8 +319,8 @@ struct HomeView: View {
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
+        .toyakoScrollBounceBasedOnSize(axes: .horizontal)
+        .toyakoScrollClipDisabled()
     }
 
     private func horizontalPlaylists(_ items: [Playlist]) -> some View {
@@ -380,8 +380,8 @@ struct HomeView: View {
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
+        .toyakoScrollBounceBasedOnSize(axes: .horizontal)
+        .toyakoScrollClipDisabled()
     }
 
     private var libraryOverview: some View {

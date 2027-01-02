@@ -85,8 +85,10 @@ struct SettingsView: View {
                         .tint(.green)
                     Toggle("Karaoke Glow", isOn: $karaokeGlow)
                         .tint(.green)
-                    Toggle("Translate Japanese Lyrics", isOn: $showTranslation)
-                        .tint(.green)
+                    if #available(iOS 18.0, *) {
+                        Toggle("Translate Japanese Lyrics", isOn: $showTranslation)
+                            .tint(.green)
+                    }
 
                     Picker("Animation", selection: $lyricsAnimationStyle) {
                         ForEach(LyricsAnimationStyle.allCases) { style in
